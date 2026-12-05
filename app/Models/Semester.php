@@ -10,7 +10,9 @@ class Semester extends Model
     use HasFactory;
 
     protected $table = 'semester';
-    protected $fillable = ['tahun_ajaran_id', 'nama_semester', 'is_active'];
+    protected $fillable = ['tahun_ajaran_id', 'nama_semester', 'tanggal_mulai', 'is_active'];
+
+    protected $casts = ['tanggal_mulai' => 'date'];
 
     public function tahunAjaran()
     {

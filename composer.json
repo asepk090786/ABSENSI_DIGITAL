@@ -8,6 +8,8 @@
         "php": "^8.1",
         "barryvdh/laravel-dompdf": "^3.1",
         "doctrine/dbal": "^3.5.1",
+        "endroid/qr-code": "^5.0",
+        "firebase/php-jwt": "^7.1",
         "guzzlehttp/guzzle": "^7.2",
         "intervention/image-laravel": "^1.5",
         "laravel/framework": "^10.0",
@@ -15,6 +17,7 @@
         "laravel/tinker": "^2.8",
         "maatwebsite/excel": "^3.1",
         "mews/purifier": "^3.4",
+        "novay/laravel-word-template": "^2.0",
         "phpoffice/phpword": "^1.4"
     },
     "require-dev": {
@@ -70,6 +73,6 @@
             "pestphp/pest-plugin": true
         }
     },
-    "minimum-stability": "stable",
+    "minimum-stability": "dev",
     "prefer-stable": true
 }

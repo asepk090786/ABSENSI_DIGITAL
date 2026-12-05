@@ -32,6 +32,8 @@ class PengembanganTemplateController extends Controller
             'editor_mode' => 'nullable|string|in:image,html',
             'font_file' => 'nullable|file|mimes:ttf,otf|max:5120',
             'pos' => 'nullable|array',
+            'include_verification_code' => 'sometimes|boolean',
+            'include_verification_qr' => 'sometimes|boolean',
         ]);
 
         $backgroundPath = null;
@@ -46,6 +48,39 @@ class PengembanganTemplateController extends Controller
         } elseif ($r->has('pos')) {
             $positionsJson = json_encode($r->input('pos'));
         }
+
+        $positionsArr = json_decode($positionsJson ?: '{}', true) ?? [];
+        $includeVerificationCode = $r->boolean('include_verification_code');
+        $includeVerificationQr = $r->boolean('include_verification_qr');
+
+        if ($includeVerificationCode) {
+            $verificationTextConfig = $positionsArr['verification_text'] ?? [];
+            $positionsArr['verification_text'] = array_merge([
+                'x_ratio' => 0.5,
+                'y_ratio' => 0.8,
+                'font_size' => 16,
+                'color' => '#000000',
+                'align' => 'center',
+            ], $verificationTextConfig);
+        } else {
+            unset($positionsArr['verification_text']);
+        }
+
+        if ($includeVerificationQr) {
+            $verificationQrConfig = $positionsArr['verification_qr'] ?? [];
+            $positionsArr['verification_qr'] = array_merge([
+                'x_ratio' => 0.85,
+                'y_ratio' => 0.8,
+                'font_size' => 16,
+                'color' => '#000000',
+                'align' => 'center',
+                'qr_size' => 180,
+            ], $verificationQrConfig);
+        } else {
+            unset($positionsArr['verification_qr']);
+        }
+
+        $positionsJson = !empty($positionsArr) ? json_encode($positionsArr) : null;
 
         // Handle font file upload
         $fontPath = null;
@@ -63,6 +98,8 @@ class PengembanganTemplateController extends Controller
             'placeholder_positions' => $positionsJson,
             'editor_mode' => $data['editor_mode'] ?? 'image',
             'font_file' => $fontPath,
+            'include_verification_code' => $includeVerificationCode ? 1 : 0,
+            'include_verification_qr' => $includeVerificationQr ? 1 : 0,
             'created_at' => now(),
             'updated_at' => now(),
         ];
@@ -117,6 +154,8 @@ class PengembanganTemplateController extends Controller
             'editor_mode' => 'nullable|string|in:image,html',
             'font_file' => 'nullable|file|mimes:ttf,otf|max:5120',
             'pos' => 'nullable|array',
+            'include_verification_code' => 'sometimes|boolean',
+            'include_verification_qr' => 'sometimes|boolean',
         ]);
 
         $backgroundPath = null;
@@ -135,6 +174,39 @@ class PengembanganTemplateController extends Controller
             $positionsJson = json_encode($r->input('pos'));
         }
 
+        $positionsArr = json_decode($positionsJson ?? $item->placeholder_positions ?? '{}', true) ?? [];
+        $includeVerificationCode = $r->boolean('include_verification_code');
+        $includeVerificationQr = $r->boolean('include_verification_qr');
+
+        if ($includeVerificationCode) {
+            $verificationTextConfig = $positionsArr['verification_text'] ?? [];
+            $positionsArr['verification_text'] = array_merge([
+                'x_ratio' => 0.5,
+                'y_ratio' => 0.8,
+                'font_size' => 16,
+                'color' => '#000000',
+                'align' => 'center',
+            ], $verificationTextConfig);
+        } else {
+            unset($positionsArr['verification_text']);
+        }
+
+        if ($includeVerificationQr) {
+            $verificationQrConfig = $positionsArr['verification_qr'] ?? [];
+            $positionsArr['verification_qr'] = array_merge([
+                'x_ratio' => 0.85,
+                'y_ratio' => 0.8,
+                'font_size' => 16,
+                'color' => '#000000',
+                'align' => 'center',
+                'qr_size' => 180,
+            ], $verificationQrConfig);
+        } else {
+            unset($positionsArr['verification_qr']);
+        }
+
+        $positionsJson = !empty($positionsArr) ? json_encode($positionsArr) : null;
+
         // Handle font file upload
         $fontPath = $item->font_file ?? null;
         if ($r->hasFile('font_file')) {
@@ -150,9 +222,11 @@ class PengembanganTemplateController extends Controller
             'output_format' => $data['output_format'] ?? 'pdf',
             'page_size' => $data['page_size'] ?? 'A4',
             'page_orientation' => $data['page_orientation'] ?? 'portrait',
-            'placeholder_positions' => $positionsJson ?? $data['placeholder_positions'] ?? null,
+            'placeholder_positions' => $positionsJson,
             'editor_mode' => $data['editor_mode'] ?? 'image',
             'font_file' => $fontPath,
+            'include_verification_code' => $includeVerificationCode ? 1 : 0,
+            'include_verification_qr' => $includeVerificationQr ? 1 : 0,
             'updated_at' => now(),
         ];
         if ($backgroundPath) {

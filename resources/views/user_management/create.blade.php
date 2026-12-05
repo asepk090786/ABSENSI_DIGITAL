@@ -62,7 +62,7 @@
                     </div>
                     <div class="row">
                         <div class="col-md-6 mb-2">
-                            <label class="form-label">Guru (untuk Admin / Kepala Sekolah / Guru BK / Guru)</label>
+                            <label class="form-label">Guru (untuk Admin / Kepala Sekolah / Guru BK / Guru / Pengawas Pembina)</label>
                             <select name="guru_id" class="form-select @error('guru_id') is-invalid @enderror">
                                 <option value="">-- Pilih Guru --</option>
                                 @foreach($guru as $g)
@@ -108,6 +108,27 @@
                             </select>
                             @error('siswa_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
+                        <div class="col-md-6 mb-2">
+                            <label class="form-label">Tenaga Pendidikan (untuk Tenaga Pendidikan / Kepala Tata Usaha)</label>
+                            @php
+                                $selectedTenagaPendidikanIds = old('tenaga_pendidikan_ids', old('tenaga_pendidikan_id') ? [old('tenaga_pendidikan_id')] : []);
+                                $selectedTenagaPendidikanIds = (array) $selectedTenagaPendidikanIds;
+                            @endphp
+                            <select name="tenaga_pendidikan_ids[]" multiple size="5" class="form-select @error('tenaga_pendidikan_ids') is-invalid @enderror @if($errors->has('tenaga_pendidikan_ids.*')) is-invalid @endif">
+                                @foreach($tenagaPendidikan as $tp)
+                                    <option value="{{ $tp->id }}" {{ in_array($tp->id, $selectedTenagaPendidikanIds) ? 'selected' : '' }}>
+                                        {{ $tp->nama }}{{ $tp->jabatan ? ' - ' . $tp->jabatan : '' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <div class="form-text">Gunakan Ctrl (Windows/Linux) atau Command (Mac) untuk memilih lebih dari satu.</div>
+                            @error('tenaga_pendidikan_ids')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                            @foreach($errors->get('tenaga_pendidikan_ids.*') as $messages)
+                                @foreach($messages as $message)
+                                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                                @endforeach
+                            @endforeach
+                        </div>
                     </div>
                     <button type="submit" class="btn btn-primary">Simpan Akun</button>
                 </form>
@@ -124,6 +145,7 @@
         const guruField = guruSelect.closest('.mb-2');
         const kepalaField = document.querySelector('select[name="kepala_sekolah_id"]').closest('.mb-2');
         const siswaField = document.querySelector('select[name="siswa_id"]').closest('.mb-2');
+        const tenagaPendidikanField = document.querySelector('select[name="tenaga_pendidikan_ids[]"]').closest('.mb-2');
         const nameInput = document.querySelector('input[name="name"]');
         const nipInput = document.querySelector('input[name="nip"]');
         const emailInput = document.querySelector('input[name="email"]');
@@ -134,9 +156,10 @@
 
         function updateUserRoleFields() {
             const roleText = roleSelect.options[roleSelect.selectedIndex]?.text || '';
-            const isGuruRole = /Guru|Admin|Wakil Kepala Sekolah/i.test(roleText);
+            const isGuruRole = /Guru|Admin|Wakil Kepala Sekolah|Pengawas Pembina/i.test(roleText);
             const isKepalaRole = /Kepala Sekolah/i.test(roleText);
             const isSiswaRole = /Siswa/i.test(roleText);
+            const isTenagaPendidikanRole = /^(Tenaga Pendidikan|Kepala Tata Usaha)$/i.test(roleText.trim());
 
             if (guruField) {
                 guruField.style.display = isGuruRole || isKepalaRole ? '' : 'none';
@@ -157,6 +180,13 @@
                 const siswaSelectElement = siswaField.querySelector('select[name="siswa_id"]');
                 if (siswaSelectElement) {
                     siswaSelectElement.required = isSiswaRole;
+                }
+            }
+            if (tenagaPendidikanField) {
+                tenagaPendidikanField.style.display = isTenagaPendidikanRole ? '' : 'none';
+                const tenagaPendidikanSelect = tenagaPendidikanField.querySelector('select[name="tenaga_pendidikan_ids[]"]');
+                if (tenagaPendidikanSelect) {
+                    tenagaPendidikanSelect.required = isTenagaPendidikanRole;
                 }
             }
         }

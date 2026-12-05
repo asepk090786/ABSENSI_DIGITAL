@@ -1,0 +1,26 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('laporan_guru_tidak_hadir', function (Blueprint $table) {
+            $table->foreignId('mata_pelajaran_id')->nullable()->after('guru_id')->constrained('mata_pelajaran')->nullOnDelete();
+            $table->string('status', 20)->default('terbuka')->after('keterangan');
+            $table->string('bukti_path')->nullable()->after('status');
+            $table->string('bukti_nama')->nullable()->after('bukti_path');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('laporan_guru_tidak_hadir', function (Blueprint $table) {
+            $table->dropForeign(['mata_pelajaran_id']);
+            $table->dropColumn(['mata_pelajaran_id', 'status', 'bukti_path', 'bukti_nama']);
+        });
+    }
+};

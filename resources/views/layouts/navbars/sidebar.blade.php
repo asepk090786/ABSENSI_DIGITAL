@@ -25,6 +25,54 @@
                 <span>Dashboard</span>
             </a>
         </li>
+        @if($isGuru && (empty($menuVisibility['guru'] ?? []) || in_array('integrations_erapor_sso', $menuVisibility['guru'], true)))
+        <li>
+            <a href="{{ route('integrations.erapor.sso') }}" class="menu-item {{ request()->routeIs('integrations.erapor.sso') ? 'active' : '' }}">
+                <i class="material-icons">assessment</i>
+                <span>e-Rapor</span>
+            </a>
+        </li>
+        @endif
+        @if($isGuru && ($cbtSsoEnabled ?? false) && (empty($menuVisibility['guru'] ?? []) || in_array('integrations_cbt_sso', $menuVisibility['guru'], true)))
+        <li>
+            <a href="{{ route('sso.cbt.login') }}" class="menu-item {{ request()->routeIs('sso.cbt.login') ? 'active' : '' }}">
+                <i class="material-icons">computer</i>
+                <span>Login CBT</span>
+            </a>
+        </li>
+        @endif
+        @if($user && $user->hasRole('Admin') && ($cbtSsoEnabled ?? false))
+        <li>
+            <a href="{{ route('sso.cbt.login') }}" class="menu-item {{ request()->routeIs('sso.cbt.login') ? 'active' : '' }}">
+                <i class="material-icons">computer</i>
+                <span>Login CBT</span>
+            </a>
+        </li>
+        @endif
+        @if($user && $user->hasRole('Admin'))
+        <li>
+            <a href="{{ route('integrations.erapor.sso') }}" class="menu-item {{ request()->routeIs('integrations.erapor.sso') ? 'active' : '' }}">
+                <i class="material-icons">assessment</i>
+                <span>Login e-Rapor</span>
+            </a>
+        </li>
+        @endif
+        @if($user && $user->hasRole('Siswa') && ($cbtSsoEnabled ?? false) && (empty($menuVisibility['siswa'] ?? []) || in_array('integrations_cbt_sso', $menuVisibility['siswa'], true)))
+        <li>
+            <a href="{{ route('sso.cbt.login') }}" class="menu-item {{ request()->routeIs('sso.cbt.login') ? 'active' : '' }}">
+                <i class="material-icons">computer</i>
+                <span>Login CBT</span>
+            </a>
+        </li>
+        @endif
+        @if($user && $user->hasRole('Siswa') && (empty($menuVisibility['siswa'] ?? []) || in_array('integrations_erapor_sso', $menuVisibility['siswa'], true)))
+        <li>
+            <a href="{{ route('integrations.erapor.sso') }}" class="menu-item {{ request()->routeIs('integrations.erapor.sso') ? 'active' : '' }}">
+                <i class="material-icons">assessment</i>
+                <span>e-Rapor</span>
+            </a>
+        </li>
+        @endif
     </ul>
 
     @if($isGuru)
@@ -66,12 +114,6 @@
                 <span>Mata Pelajaran</span>
             </a>
         </li>
-        <li>
-            <a href="{{ route('rencana_pembelajaran.index') }}" class="menu-item {{ request()->routeIs('rencana_pembelajaran.*') ? 'active' : '' }}">
-                <i class="material-icons">description</i>
-                <span>Rencana Pembelajaran</span>
-            </a>
-        </li>
         @endif
         <li>
             <a href="{{ route('jam_belajar.index') }}" class="menu-item {{ request()->routeIs('jam_belajar.*') ? 'active' : '' }}">
@@ -84,6 +126,14 @@
             <a href="{{ route('agenda_kelas.index', ['jenis_kegiatan' => 'pengembangan_diri']) }}" class="menu-item {{ request()->routeIs('agenda_kelas.index') && request()->get('jenis_kegiatan') === 'pengembangan_diri' ? 'active' : '' }}">
                 <i class="material-icons">self_improvement</i>
                 <span>Pengembangan Diri</span>
+            </a>
+        </li>
+        @endif
+        @if(auth()->user()->guru_id || auth()->user()->siswa_id)
+        <li>
+            <a href="{{ route('pengembangan.my_certificates') }}" class="menu-item {{ request()->routeIs('pengembangan.my_certificates') ? 'active' : '' }}">
+                <i class="material-icons">badge</i>
+                <span>Pengembangan Diri Saya</span>
             </a>
         </li>
         @endif
@@ -226,6 +276,12 @@
                 </a>
             </li>
             <li>
+                <a href="{{ route('kegiatan.index') }}" class="menu-item {{ request()->routeIs('kegiatan.*') ? 'active' : '' }}">
+                    <i class="material-icons">event</i>
+                    <span>Kegiatan</span>
+                </a>
+            </li>
+            <li>
                 <a href="{{ route('ekskul.index') }}" class="menu-item {{ request()->routeIs('ekskul.*') ? 'active' : '' }}">
                     <i class="material-icons">sports_soccer</i>
                     <span>Ekstrakurikuler</span>
@@ -277,6 +333,20 @@
             <a href="{{ route('setting.backup') }}" class="menu-item {{ request()->routeIs('setting.backup') ? 'active' : '' }}">
                 <i class="material-icons">backup</i>
                 <span>Backup Database</span>
+            </a>
+        </li>
+        @if(auth()->user()->hasRole('Admin'))
+        <li>
+            <a href="{{ route('setting.api') }}" class="menu-item {{ request()->routeIs('setting.api') ? 'active' : '' }}">
+                <i class="material-icons">api</i>
+                <span>Endpoint API</span>
+            </a>
+        </li>
+        @endif
+        <li>
+            <a href="{{ route('setting.about') }}" class="menu-item {{ request()->routeIs('setting.about') ? 'active' : '' }}">
+                <i class="material-icons">info</i>
+                <span>About</span>
             </a>
         </li>
         @else

@@ -15,15 +15,16 @@
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- Tabler CSS -->
-    <link rel="stylesheet" href="{{ asset('vendor/tabler/dist/css/tabler.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('vendor/tabler/dist/css/tabler-vendors.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('vendor/tabler/dist/css/tabler-icons.min.css') }}">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.0.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler-flags.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler-vendors.min.css" rel="stylesheet">
 
     <style>
         /* ========== VARIABLES ========== */
         :root {
             --tblr-font-family-sans-serif: 'Poppins', system-ui, -apple-system, sans-serif;
-            --tblr-sidebar-width: 16.5rem;
+            --tblr-sidebar-width: 15.5rem;
             --tblr-navbar-height: 3rem;
             --primary: #2563EB;
             --primary-rgb: 37, 99, 235;
@@ -59,6 +60,15 @@
             margin: 0;
             min-height: 100vh;
             overflow-x: hidden;
+            padding-top: max(env(safe-area-inset-top), 0px);
+            padding-bottom: max(env(safe-area-inset-bottom), 0px);
+            padding-left: max(env(safe-area-inset-left), 0px);
+            padding-right: max(env(safe-area-inset-right), 0px);
+        }
+        html {
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
+            background: var(--body-bg);
         }
 
         /* ========== LAYOUT STRUCTURE ========== */
@@ -147,6 +157,86 @@
             gap: 0.15rem;
         }
 
+        .sidebar-admin-nav {
+            gap: 0.35rem;
+        }
+        .sidebar-admin-group {
+            padding: 0.2rem 0 0.15rem;
+        }
+        .sidebar-admin-group-label {
+            font-size: 0.64rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--sidebar-group-title);
+            padding: 0.8rem 0.7rem 0.35rem;
+            font-weight: 700;
+        }
+        .sidebar-admin-trigger,
+        .sidebar-admin-link,
+        .sidebar-admin-sublink {
+            width: 100%;
+            border: 0;
+            background: transparent;
+            color: var(--sidebar-text);
+            text-align: left;
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            padding: 0.55rem 0.75rem;
+            border-radius: 0.5rem;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.15s ease;
+        }
+        .sidebar-admin-trigger:hover,
+        .sidebar-admin-link:hover,
+        .sidebar-admin-sublink:hover {
+            background: var(--sidebar-hover);
+            color: #f1f5f9;
+        }
+        .sidebar-admin-trigger.is-active,
+        .sidebar-admin-link.is-active,
+        .sidebar-admin-sublink.is-active {
+            background: var(--sidebar-active);
+            color: #ffffff;
+            font-weight: 600;
+            box-shadow: inset 3px 0 0 var(--primary);
+        }
+        .sidebar-admin-trigger .nav-arrow {
+            margin-left: auto;
+            font-size: 0.7rem;
+            transition: transform 0.2s ease;
+            opacity: 0.6;
+        }
+        .sidebar-admin-trigger[aria-expanded="true"] .nav-arrow {
+            transform: rotate(180deg);
+            opacity: 1;
+        }
+        .sidebar-admin-submenu {
+            display: grid;
+            grid-template-rows: 0fr;
+            transition: grid-template-rows 0.22s ease;
+        }
+        .sidebar-admin-submenu.is-open {
+            grid-template-rows: 1fr;
+        }
+        .sidebar-admin-submenu-inner {
+            overflow: hidden;
+            margin-left: 1rem;
+            padding-left: 0.75rem;
+            border-left: 1px solid rgba(148, 163, 184, 0.24);
+        }
+        .sidebar-admin-sublink {
+            font-size: 0.78rem;
+            padding: 0.4rem 0.7rem;
+            opacity: 0.85;
+            margin-top: 0.1rem;
+        }
+        .sidebar-admin-sublink:hover { opacity: 1; }
+
         /* Sidebar Group Title */
         .sidebar-group-title {
             font-size: 0.64rem;
@@ -206,18 +296,22 @@
         /* Sidebar Sub Nav */
         .sidebar-subnav {
             list-style: none;
-            padding: 0 0 0.15rem 2.6rem;
+            padding: 0 0.25rem 0.15rem 1.6rem;
             margin: 0;
         }
         .sidebar-subnav .nav-link {
-            font-size: 0.78rem;
-            padding: 0.4rem 0.7rem;
+            font-size: 0.74rem;
+            padding: 0.35rem 0.6rem;
             opacity: 0.85;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .sidebar-subnav .nav-link:hover { opacity: 1; }
         .sidebar-subnav .nav-link i {
-            font-size: 0.45rem;
+            font-size: 0.4rem;
             color: #94a3b8;
+            flex-shrink: 0;
         }
 
         /* Sidebar Footer */
@@ -258,7 +352,7 @@
             gap: 0.75rem;
         }
         .topbar-toggle {
-            display: none;
+            display: inline-flex;
             align-items: center;
             justify-content: center;
             width: 2.25rem;
@@ -539,7 +633,7 @@
             font-size: 0.68rem;
             text-transform: uppercase;
             letter-spacing: 0.06em;
-            color: #94a3b8;
+            color: #64748b;
             margin-bottom: 0.1rem;
             font-weight: 600;
         }
@@ -549,6 +643,22 @@
             letter-spacing: -0.02em;
             color: #1e293b;
             margin: 0;
+        }
+
+        /* ========== DASHBOARD TEXT ========== */
+        .card-category {
+            color: #64748b !important;
+            font-size: 0.78rem;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .card-title {
+            font-weight: 600;
+            font-size: 0.92rem;
+            color: #1e293b;
+            margin: 0;
+            letter-spacing: -0.01em;
         }
 
         /* ========== FORM CONTROLS ========== */
@@ -636,20 +746,168 @@
             background: #f8fafc;
         }
 
-        /* ========== BADGES ========== */
-        .badge {
+        /* ========== ATTENDANCE SUMMARY ========== */
+        .attendance-summary-card {
+            border-radius: 0.75rem;
+            border: 1px solid var(--card-border);
+            box-shadow: var(--card-shadow);
+            background: var(--card-bg);
+        }
+        .attendance-card-header {
+            border-bottom: 1px solid #f1f5f9;
+            padding-bottom: 1rem;
+        }
+        .attendance-header-icon {
+            width: 2.5rem;
+            height: 2.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+        }
+        .attendance-items {
+            display: flex;
+            flex-wrap: wrap;
+            margin: -0.5rem;
+        }
+        .attendance-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            background: #f8fafc;
+            margin: 0.5rem;
+            flex: 1 1 calc(50% - 1rem);
+            min-width: 140px;
+        }
+        .attendance-item-icon {
+            width: 2.2rem;
+            height: 2.2rem;
+            border-radius: 0.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+            flex-shrink: 0;
+        }
+        .attendance-item-content {
+            display: flex;
+            flex-direction: column;
+            gap: 0.1rem;
+        }
+        .attendance-item-label {
+            font-size: 0.72rem;
             font-weight: 500;
-            font-size: 0.7rem;
-            padding: 0.3em 0.6em;
-            border-radius: 0.35rem;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+        .attendance-item-value {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #1e293b;
+            line-height: 1.1;
+        }
+        .attendance-summary-footer {
+            border-top: 1px solid #f1f5f9;
+            padding-top: 0.75rem;
+            color: #475569;
+        }
+        .attendance-item-success .attendance-item-icon { background-color: #10b981; color: #fff; }
+        .attendance-item-warning .attendance-item-icon { background-color: #ffc107; color: #1e293b; }
+        .attendance-item-info .attendance-item-icon { background-color: #0dcaf0; color: #fff; }
+        .attendance-item-secondary .attendance-item-icon { background-color: #6c757d; color: #fff; }
+        .attendance-item-danger .attendance-item-icon { background-color: #dc3545; color: #fff; }
+
+        /* ========== BADGES ========== */
+        .badge,
+        .badge[class*="bg-"],
+        .badge-primary,
+        .badge-success,
+        .badge-info,
+        .badge-warning,
+        .badge-danger,
+        .badge-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 0.72rem;
+            line-height: 1.2;
+            letter-spacing: 0.01em;
+            padding: 0.38em 0.7em;
+            border-radius: 0.38rem;
         }
         .badge-primary {
             background: var(--primary-light);
-            color: var(--primary);
+            color: #1e40af !important;
         }
         .badge-success {
             background: var(--accent-light);
-            color: var(--accent-dark);
+            color: #065f46 !important;
+        }
+        .badge-warning {
+            background: #fbbf24;
+            color: #1f2937 !important;
+        }
+        .badge-info {
+            background: #0ea5e9;
+            color: #fff !important;
+        }
+        .badge-danger {
+            background: #ef4444;
+            color: #fff !important;
+        }
+        .badge-secondary {
+            background: #6b7280;
+            color: #fff !important;
+        }
+
+        /* Pastel / light badges must keep dark readable text. */
+        .badge.bg-primary-subtle,
+        .badge.bg-success-subtle,
+        .badge.bg-warning-subtle,
+        .badge.bg-info-subtle,
+        .badge.bg-danger-subtle,
+        .badge.bg-secondary-subtle,
+        .badge.bg-light,
+        .badge.bg-primary-light,
+        .badge.bg-blue-lt,
+        .badge.bg-pink-lt,
+        .badge.bg-green-lt,
+        .badge.bg-red-lt,
+        .badge.bg-azure-lt,
+        .badge.bg-indigo-lt,
+        .badge.bg-purple-lt,
+        .badge.bg-teal-lt,
+        .badge.bg-cyan-lt,
+        .badge.bg-orange-lt,
+        .badge.bg-yellow-lt,
+        .badge.bg-warning.text-dark,
+        .badge.bg-light.text-primary,
+        .badge.bg-primary-light.text-primary {
+            color: #111827 !important;
+        }
+
+        .badge[class*="bg-"] {
+            color: #fff !important;
+        }
+
+        .badge.bg-warning,
+        .badge.bg-warning.text-dark,
+        .badge.bg-warning-subtle,
+        .badge.bg-orange-lt,
+        .badge.bg-yellow-lt {
+            color: #1f2937 !important;
+        }
+        .badge-laki {
+            background: #2563eb;
+            color: #fff !important;
+        }
+        .badge-perempuan {
+            background: #db2777;
+            color: #fff !important;
         }
 
         /* ========== ALERTS ========== */
@@ -701,6 +959,7 @@
         /* ========== RESPONSIVE ========== */
         @media (max-width: 991.98px) {
             .sidebar {
+                width: min(82vw, 19rem);
                 transform: translateX(-100%);
                 box-shadow: 10px 0 30px rgba(0,0,0,0.2);
             }
@@ -722,12 +981,66 @@
         }
 
         @media (max-width: 576px) {
+            :root {
+                --tblr-navbar-height: 2.75rem;
+            }
+            .topbar {
+                padding: 0 0.7rem;
+                gap: 0.5rem;
+                height: var(--tblr-navbar-height);
+            }
+            .topbar-brand-text {
+                font-size: 0.82rem;
+            }
+            .topbar-brand-sub {
+                display: none;
+            }
+            .topbar-actions .btn-icon,
+            .topbar-toggle {
+                width: 2rem;
+                height: 2rem;
+                font-size: 1rem;
+            }
             .page-content {
                 padding: 0.75rem 0.5rem;
             }
             .card-body { padding: 0.75rem; }
             .stat-value { font-size: 1.25rem; }
             .page-title { font-size: 1.1rem; }
+            .btn,
+            .form-control,
+            .form-select,
+            .btn-sm,
+            .btn-lg {
+                min-height: 2.5rem;
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+        }
+
+        @media (max-width: 420px) {
+            .sidebar {
+                width: min(86vw, 18rem);
+            }
+            .topbar-brand {
+                min-width: 0;
+            }
+            .topbar-user-avatar {
+                width: 1.8rem;
+                height: 1.8rem;
+                font-size: 0.72rem;
+            }
+            .page-content {
+                padding: 0.6rem 0.4rem;
+            }
+            .card {
+                border-radius: 0.65rem;
+            }
+            .card-header {
+                padding: 0.7rem 0.8rem !important;
+            }
         }
 
         /* ========== UTILITIES ========== */
@@ -797,7 +1110,8 @@
         <nav class="sidebar-nav-wrap">
             @php
                 $user = auth()->user();
-                $isGuru = $user->hasAnyRole(['Guru','Guru Mapel','Guru Kelas','Wali Kelas','Guru BK','Guru Piket','Pembina']);
+                $isTenagaPendidikanSidebar = $user && $user->hasOnlyTenagaPendidikanRole();
+                $isGuru = $user && $user->hasAnyRole(['Guru','Guru Mapel','Guru Kelas','Wali Kelas','Guru BK','Guru Piket','Pembina']);
                 $isGuruPiket = false;
                 if ($isGuru && $user->guru) {
                     $hrPkt = $user->guru->hari_piket ?? [];
@@ -807,7 +1121,7 @@
                         'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu', 'Sunday' => 'Minggu'
                     ];
                     $todayIndo = $map[$todayEng] ?? null;
-                    $isGuruPiket = in_array($todayIndo, (array) $hrPkt, true) || $user->hasAnyRole(['Admin','Kepala Sekolah']);
+                    $isGuruPiket = in_array($todayIndo, (array) $hrPkt, true) || $user->hasAnyRole(['Guru Piket', 'Admin', 'Kepala Sekolah']);
                 }
                 $isModeAcademic = request()->query('mode') === 'academic';
                 $isModePiket = ! $isModeAcademic;
@@ -818,7 +1132,118 @@
                 }
             @endphp
 
-            <ul class="sidebar-nav">
+            @php
+                $sidebarRoleNames = $user ? collect($user->roleNames())->map(fn ($name) => mb_strtolower(trim($name))) : collect();
+                $isPengawasSidebar = $sidebarRoleNames->contains('pengawas pembina');
+                $isAdminSidebar = $sidebarRoleNames->intersect(['admin', 'kepala sekolah', 'kepala tata usaha'])->isNotEmpty() && ! $isPengawasSidebar;
+                
+                // AKADEMIK Group - Jadwal & Akademik submenu
+                $isAdminJadwalAkademikActive = request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','guru_piket.*','rencana_pembelajaran.*','editor_modul.*']);
+                
+                // AKADEMIK Group - Beban Kerja & Tugas submenu
+                $isAdminBebanKerjaActive = request()->routeIs(['tugas_guru.*','tugas_tambahan.*','sk_tugas.*']);
+                
+                // AKADEMIK Group - Penilaian submenu
+                $isAdminPenilaianActive = request()->routeIs(['komponen_nilai.*','nilai_akhir.*','akademik.supervisi']);
+                
+                // AKADEMIK Group - Main active state
+                $isAdminAkademikActive = request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','komponen_nilai.*','rencana_pembelajaran.*','sk_tugas.*','akademik.*','editor_modul.*','tugas_guru.*','tugas_tambahan.*','guru_piket.*','nilai_akhir.*']);
+                
+                // MASTER DATA active state (updated for new structure)
+                $isAdminMasterActive = request()->routeIs(['sekolah.*','kepala_sekolah.*','wakil_kepala_sekolah.*','guru.*','guru_bk.*','guru_piket.*','pembina.*','tenaga_pendidikan.*','users.*','siswa.*','kelas.*','mata_pelajaran.*','tugas_guru.*','asc_timetable.*','ekskul.*','jenis_pelanggaran.*','role_permission.*','kartu_login.*']);
+                
+                // ADMINISTRASI PTK active state (new)
+                $isAdminPtkActive = request()->routeIs(['administrasi_ptk.*','dokumen_kepegawaian.*','template_dokumen.*','pengembangan.*','pengajuan.*','verifikasi.*']);
+                
+                // PENGATURAN SISTEM active state
+                $isAdminSettingActive = request()->routeIs(['tahun_ajaran.index','setting.semester*','setting.header*','setting.absensi*','setting.agenda*','setting.guru_piket_popup*','setting.menu*','setting.editor*','setting.api','setting.public-links']);
+                
+                // BACKUP DATABASE active state
+                $isAdminBackupActive = request()->routeIs(['setting.backup']);
+                
+                // PANDUAN & INFORMASI active state
+                $isAdminInfoActive = request()->routeIs(['profile.panduan','setting.about','help.admin.*']);
+            @endphp
+
+            @if($isTenagaPendidikanSidebar)
+            <ul class="sidebar-nav sidebar-admin-nav">
+                <li class="nav-item">
+                    <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}">
+                        <i class="ti ti-layout-dashboard"></i> Dashboard
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('tenaga_pendidikan.my_data') }}" class="nav-link {{ request()->routeIs('tenaga_pendidikan.my_data*') ? 'active' : '' }}">
+                        <i class="ti ti-id-badge"></i> Data Kepegawaian Saya
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('tugas_tambahan.index') }}" class="nav-link {{ request()->routeIs('tugas_tambahan.*') ? 'active' : '' }}">
+                        <i class="ti ti-briefcase"></i> Tugas Tambahan
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('administrasi_ptk.index') }}" class="nav-link {{ request()->routeIs('administrasi_ptk.*') ? 'active' : '' }}">
+                        <i class="ti ti-folder"></i> Administrasi PTK
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('dokumen_kepegawaian.index') }}" class="nav-link {{ request()->routeIs('dokumen_kepegawaian.*') ? 'active' : '' }}">
+                        <i class="ti ti-file-text"></i> Dokumen Kepegawaian
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('pengajuan.index') }}" class="nav-link {{ request()->routeIs('pengajuan.*') ? 'active' : '' }}">
+                        <i class="ti ti-send"></i> Pengajuan
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('profile.edit') }}" class="nav-link {{ request()->routeIs('profile.edit') ? 'active' : '' }}">
+                        <i class="ti ti-user"></i> Edit Profile
+                    </a>
+                </li>
+            </ul>
+            @elseif($isPengawasSidebar)
+            <ul class="sidebar-nav sidebar-admin-nav">
+                <li class="nav-item">
+                    <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}">
+                        <i class="ti ti-layout-dashboard"></i> Dashboard Pengawas
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Monitoring Sekolah</div>
+                        <a href="{{ route('siswa.index') }}" class="sidebar-admin-link {{ request()->routeIs('siswa.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-users"></i> Data Siswa
+                        </a>
+                        <a href="{{ route('guru.index') }}" class="sidebar-admin-link {{ request()->routeIs('guru.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-users-group"></i> Data Guru
+                        </a>
+                        <a href="{{ route('jadwal-kbm.index') }}" class="sidebar-admin-link {{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*']) ? 'is-active' : '' }}">
+                            <i class="ti ti-calendar"></i> Jadwal KBM
+                        </a>
+                        <a href="{{ route('absensi.index') }}" class="sidebar-admin-link {{ request()->routeIs('absensi.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-user-check"></i> Absensi Siswa
+                        </a>
+                        <a href="{{ route('admin.absensi_guru.index') }}" class="sidebar-admin-link {{ request()->routeIs('admin.absensi_guru.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-calendar-user"></i> Absensi Guru
+                        </a>
+                        <a href="{{ route('rencana_pembelajaran.index') }}" class="sidebar-admin-link {{ request()->routeIs('rencana_pembelajaran.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-book-2"></i> Modul Ajar Guru
+                        </a>
+                    </div>
+                </li>
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Akun</div>
+                        <a href="{{ route('profile.edit') }}" class="sidebar-admin-link {{ request()->routeIs('profile.edit') ? 'is-active' : '' }}">
+                            <i class="ti ti-user"></i> Profile
+                        </a>
+                    </div>
+                </li>
+            </ul>
+            @elseif($isAdminSidebar)
+            <ul class="sidebar-nav sidebar-admin-nav">
                 <!-- Dashboard -->
                 <li class="nav-item">
                     <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}">
@@ -826,35 +1251,308 @@
                     </a>
                 </li>
 
-                <!-- Akademik -->
-                @if($user->hasAnyRole(['Admin','Kepala Sekolah','Guru','Guru Mapel','Guru Kelas','Guru BK','Guru Piket','Wali Kelas','Siswa']))
+                <!-- AKADEMIK Group -->
                 <li class="nav-item">
-                    <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subAkademik" aria-expanded="{{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','tugas_guru.*','komponen_nilai.*','mata_pelajaran.*','rencana_pembelajaran.*']) ? 'true' : 'false' }}">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Akademik</div>
+                        
+                        <!-- Jadwal & Akademik Submenu -->
+                        <button type="button" class="sidebar-admin-trigger {{ $isAdminJadwalAkademikActive ? 'is-active' : '' }}" data-target="#subJadwalAkademikAdmin" aria-expanded="{{ $isAdminJadwalAkademikActive ? 'true' : 'false' }}" aria-controls="subJadwalAkademikAdmin">
+                            <i class="ti ti-calendar"></i>
+                            <span>Jadwal &amp; Akademik</span>
+                            <i class="ti ti-chevron-down nav-arrow"></i>
+                        </button>
+                        <div class="sidebar-admin-submenu {{ $isAdminJadwalAkademikActive ? 'is-open' : '' }}" id="subJadwalAkademikAdmin">
+                            <div class="sidebar-admin-submenu-inner">
+                                <a href="{{ route('jadwal-kbm.index') }}" class="sidebar-admin-sublink {{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*']) ? 'is-active' : '' }}">Jadwal KBM</a>
+                                <a href="{{ route('guru_piket.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('guru_piket.*') ? 'is-active' : '' }}">Jadwal Piket</a>
+                                <a href="{{ url('/pengaturan-jam') }}" class="sidebar-admin-sublink {{ request()->is('pengaturan-jam*') || request()->routeIs('jadwal_kbm.*') ? 'is-active' : '' }}">Pengaturan Jam</a>
+                                <a href="{{ route('rencana_pembelajaran.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('rencana_pembelajaran.*') ? 'is-active' : '' }}">Modul Ajar</a>
+                                @if(request()->routeIs('rencana_pembelajaran.edit'))
+                                    <a href="{{ request()->fullUrl() }}" class="sidebar-admin-sublink is-active">Edit Modul Ajar</a>
+                                @endif
+                            </div>
+                        </div>
+                        
+                        <!-- Beban Kerja & Tugas Submenu -->
+                        <button type="button" class="sidebar-admin-trigger {{ $isAdminBebanKerjaActive ? 'is-active' : '' }}" data-target="#subBebanKerjaAdmin" aria-expanded="{{ $isAdminBebanKerjaActive ? 'true' : 'false' }}" aria-controls="subBebanKerjaAdmin">
+                            <i class="ti ti-briefcase"></i>
+                            <span>Beban Kerja &amp; Tugas</span>
+                            <i class="ti ti-chevron-down nav-arrow"></i>
+                        </button>
+                        <div class="sidebar-admin-submenu {{ $isAdminBebanKerjaActive ? 'is-open' : '' }}" id="subBebanKerjaAdmin">
+                            <div class="sidebar-admin-submenu-inner">
+                                <a href="{{ route('tugas_guru.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('tugas_guru.*') ? 'is-active' : '' }}">Beban Kerja Guru</a>
+                                <a href="{{ route('tugas_guru.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('tugas_guru.*') ? 'is-active' : '' }}">Tugas Guru</a>
+                                <a href="{{ route('tugas_tambahan.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('tugas_tambahan.*') ? 'is-active' : '' }}">Tugas Tambahan</a>
+                                <a href="{{ route('sk_tugas.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('sk_tugas.*') ? 'is-active' : '' }}">SK Tugas</a>
+                            </div>
+                        </div>
+                        
+                        <!-- Penilaian Submenu -->
+                        <button type="button" class="sidebar-admin-trigger {{ $isAdminPenilaianActive ? 'is-active' : '' }}" data-target="#subPenilaianAdmin" aria-expanded="{{ $isAdminPenilaianActive ? 'true' : 'false' }}" aria-controls="subPenilaianAdmin">
+                            <i class="ti ti-checklist"></i>
+                            <span>Penilaian</span>
+                            <i class="ti ti-chevron-down nav-arrow"></i>
+                        </button>
+                        <div class="sidebar-admin-submenu {{ $isAdminPenilaianActive ? 'is-open' : '' }}" id="subPenilaianAdmin">
+                            <div class="sidebar-admin-submenu-inner">
+                                <a href="{{ route('komponen_nilai.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('komponen_nilai.*') ? 'is-active' : '' }}">Komponen Penilaian</a>
+                                <a href="{{ route('nilai_akhir.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('nilai_akhir.*') ? 'is-active' : '' }}">Penilaian Akhir</a>
+                                <a href="{{ route('nilai_akhir.rekap') }}" class="sidebar-admin-sublink {{ request()->routeIs('nilai_akhir.rekap') ? 'is-active' : '' }}">Rekap Penilaian</a>
+                                @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah','Pengawas Pembina']))
+                                <a href="{{ route('akademik.supervisi') }}" class="sidebar-admin-sublink {{ request()->routeIs('akademik.supervisi') || request()->routeIs('akademik.supervisi.*') ? 'is-active' : '' }}">Supervisi</a>
+                                @endif
+                            </div>
+                        </div>
+                        
+                        <!-- Mata Pelajaran Link -->
+                        <a href="{{ route('mata_pelajaran.index') }}" class="sidebar-admin-link {{ request()->routeIs('mata_pelajaran.*') && !request()->routeIs('tugas_guru.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-book"></i> Mata Pelajaran
+                        </a>
+                        @if($user->hasRole('Admin'))
+                        <a href="{{ route('integrations.erapor.sso') }}" class="sidebar-admin-link {{ request()->routeIs('integrations.erapor.sso') ? 'is-active' : '' }}">
+                            <i class="ti ti-report-analytics"></i> Login e-Rapor
+                        </a>
+                        @endif
+                        @if($user->hasRole('Admin') && ($cbtSsoEnabled ?? false))
+                        <a href="{{ route('sso.cbt.login') }}" class="sidebar-admin-link {{ request()->routeIs('sso.cbt.login') ? 'is-active' : '' }}">
+                            <i class="ti ti-device-desktop-check"></i> Login CBT
+                        </a>
+                        @endif
+                    </div>
+                </li>
+
+                <!-- MASTER DATA Group -->
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Master Data</div>
+                        <button type="button" class="sidebar-admin-trigger {{ $isAdminMasterActive ? 'is-active' : '' }}" data-target="#subMasterAdmin" aria-expanded="{{ $isAdminMasterActive ? 'true' : 'false' }}" aria-controls="subMasterAdmin">
+                            <i class="ti ti-database"></i>
+                            <span>Master Data</span>
+                            <i class="ti ti-chevron-down nav-arrow"></i>
+                        </button>
+                        <div class="sidebar-admin-submenu {{ $isAdminMasterActive ? 'is-open' : '' }}" id="subMasterAdmin">
+                            <div class="sidebar-admin-submenu-inner">
+                                <a href="{{ route('sekolah.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('sekolah.*') ? 'is-active' : '' }}">Data Sekolah</a>
+                                <a href="{{ route('kepala_sekolah.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('kepala_sekolah.*') ? 'is-active' : '' }}">Kepala Sekolah</a>
+                                <a href="{{ route('wakil_kepala_sekolah.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('wakil_kepala_sekolah.*') ? 'is-active' : '' }}">Wakil Kepala</a>
+                                <a href="{{ route('guru.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('guru.*') ? 'is-active' : '' }}">Tenaga Pendidik</a>
+                                <a href="{{ route('guru_bk.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('guru_bk.*') ? 'is-active' : '' }}">Guru BK</a>
+                                <a href="{{ route('guru_piket.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('guru_piket.*') ? 'is-active' : '' }}">Guru Piket</a>
+                                <a href="{{ route('pembina.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('pembina.*') ? 'is-active' : '' }}">Pembina</a>
+                                <a href="{{ route('tenaga_pendidikan.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('tenaga_pendidikan.*') ? 'is-active' : '' }}">Tenaga Pendidikan</a>
+                                <a href="{{ route('siswa.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('siswa.*') ? 'is-active' : '' }}">Siswa</a>
+                                <a href="{{ route('kelas.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('kelas.*') ? 'is-active' : '' }}">Kelas</a>
+                                <a href="{{ route('mata_pelajaran.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('mata_pelajaran.*') && !request()->routeIs('tugas_guru.*') ? 'is-active' : '' }}">Mata Pelajaran</a>
+                                <a href="{{ route('ekskul.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('ekskul.*') ? 'is-active' : '' }}">Ekstrakurikuler</a>
+                                <a href="{{ route('jenis_pelanggaran.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('jenis_pelanggaran.*') ? 'is-active' : '' }}">Jenis Pelanggaran</a>
+                                <a href="{{ route('users.admin') }}" class="sidebar-admin-sublink {{ request()->routeIs('users.admin') || (request()->routeIs('users.index') && request()->input('role') === 'Admin') ? 'is-active' : '' }}">Admin</a>
+                                <a href="{{ route('users.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('users.index') && !request()->has('role') ? 'is-active' : '' }}">Akun Pengguna</a>
+                                <a href="{{ route('role_permission.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('role_permission.*') ? 'is-active' : '' }}">Role &amp; Permission</a>
+                                <a href="{{ route('kartu_login.generate') }}" class="sidebar-admin-sublink {{ request()->routeIs('kartu_login.generate') ? 'is-active' : '' }}">Generate Login QR</a>
+                                <a href="{{ route('kartu_login.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('kartu_login.index') ? 'is-active' : '' }}">Kartu Login</a>
+                                <a href="{{ route('asc_timetable.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('asc_timetable.*') ? 'is-active' : '' }}">ASC Time Table</a>
+                            </div>
+                        </div>
+                    </div>
+                </li>
+
+                <!-- ADMINISTRASI PTK Group (NEW) -->
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Administrasi PTK</div>
+                        <button type="button" class="sidebar-admin-trigger {{ $isAdminPtkActive ? 'is-active' : '' }}" data-target="#subAdministrasiPtkAdmin" aria-expanded="{{ $isAdminPtkActive ? 'true' : 'false' }}" aria-controls="subAdministrasiPtkAdmin">
+                            <i class="ti ti-folder"></i>
+                            <span>Administrasi PTK</span>
+                            <i class="ti ti-chevron-down nav-arrow"></i>
+                        </button>
+                        <div class="sidebar-admin-submenu {{ $isAdminPtkActive ? 'is-open' : '' }}" id="subAdministrasiPtkAdmin">
+                            <div class="sidebar-admin-submenu-inner">
+                                <a href="{{ route('administrasi_ptk.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('administrasi_ptk.*') ? 'is-active' : '' }}">Administrasi</a>
+                                <a href="{{ route('dokumen_kepegawaian.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('dokumen_kepegawaian.*') ? 'is-active' : '' }}">Dokumen Kepegawaian</a>
+                                <a href="{{ route('template_dokumen.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('template_dokumen.*') ? 'is-active' : '' }}">Template Dokumen</a>
+                                <a href="{{ route('pengembangan.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('pengembangan.*') ? 'is-active' : '' }}">Pengembangan Diri</a>
+                                <a href="{{ route('pengajuan.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('pengajuan.*') ? 'is-active' : '' }}">Pengajuan</a>
+                                <a href="{{ route('verifikasi.index') }}" class="sidebar-admin-sublink {{ request()->routeIs('verifikasi.*') ? 'is-active' : '' }}">Verifikasi</a>
+                            </div>
+                        </div>
+                    </div>
+                </li>
+
+                <!-- ABSENSI GURU Link -->
+                <li class="nav-item">
+                    <a href="{{ route('admin.absensi_guru.index') }}" class="nav-link {{ request()->routeIs('admin.absensi_guru.*') ? 'active' : '' }}">
+                        <i class="ti ti-user-check"></i> Absensi Guru
+                    </a>
+                </li>
+
+                <!-- PENGATURAN SISTEM Group -->
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Laporan</div>
+                        <a href="{{ route('pelaporan.guru.index') }}" class="sidebar-admin-link {{ request()->routeIs('pelaporan.guru.index') ? 'is-active' : '' }}">
+                            <i class="ti ti-user-off"></i> Laporan Guru
+                        </a>
+                        <a href="{{ route('pelaporan.guru.statistik') }}" class="sidebar-admin-link {{ request()->routeIs('pelaporan.guru.statistik') ? 'is-active' : '' }}">
+                            <i class="ti ti-chart-bar"></i> Statistik
+                        </a>
+                        <a href="{{ route('pelaporan.pelanggaran.index') }}" class="sidebar-admin-link {{ request()->routeIs('pelaporan.pelanggaran.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-alert-triangle"></i> Laporan Pelanggaran Siswa
+                        </a>
+                    </div>
+                </li>
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Pengaturan</div>
+                        <a href="{{ route('profile.edit') }}" class="sidebar-admin-link {{ request()->routeIs('profile.edit') ? 'is-active' : '' }}">
+                            <i class="ti ti-user"></i> Profile
+                        </a>
+                        <a href="{{ route('setting.tahun_ajaran') }}" class="sidebar-admin-link {{ request()->routeIs('setting.tahun_ajaran*') ? 'is-active' : '' }}">
+                            <i class="ti ti-calendar-range"></i> Tahun Ajaran
+                        </a>
+                        <a href="{{ route('setting.semester') }}" class="sidebar-admin-link {{ request()->routeIs('setting.semester*') ? 'is-active' : '' }}">
+                            <i class="ti ti-layers"></i> Semester
+                        </a>
+                        <a href="{{ route('setting.kata_terlarang') }}" class="sidebar-admin-link {{ request()->routeIs('setting.kata_terlarang*') ? 'is-active' : '' }}">
+                            <i class="ti ti-ban"></i> Kata Terlarang
+                        </a>
+                        <a href="{{ route('setting.header') }}" class="sidebar-admin-link {{ request()->routeIs('setting.header*') ? 'is-active' : '' }}">
+                            <i class="ti ti-panel-top"></i> Edit Header
+                        </a>
+                        <a href="{{ route('setting.absensi') }}" class="sidebar-admin-link {{ request()->routeIs('setting.absensi*') ? 'is-active' : '' }}">
+                            <i class="ti ti-clock-check"></i> Pengaturan Absensi
+                        </a>
+                        <a href="{{ route('setting.agenda') }}" class="sidebar-admin-link {{ request()->routeIs('setting.agenda*') ? 'is-active' : '' }}">
+                            <i class="ti ti-calendar-event"></i> Pengaturan Agenda
+                        </a>
+                        @if($user->hasRole('Admin'))
+                        <a href="{{ route('setting.guru_piket_popup') }}" class="sidebar-admin-link {{ request()->routeIs('setting.guru_piket_popup*') ? 'is-active' : '' }}">
+                            <i class="ti ti-bell-ringing"></i> Popup Guru Piket
+                        </a>
+                        @endif
+                        <a href="{{ route('setting.menu') }}" class="sidebar-admin-link {{ request()->routeIs('setting.menu*') ? 'is-active' : '' }}">
+                            <i class="ti ti-menu-2"></i> Pengaturan Menu
+                        </a>
+                        <a href="{{ route('setting.editor') }}" class="sidebar-admin-link {{ request()->routeIs('setting.editor*') ? 'is-active' : '' }}">
+                            <i class="ti ti-file-code"></i> Editor Modul
+                        </a>
+                        @if($user->hasRole('Admin'))
+                        <a href="{{ route('setting.public-links') }}" class="sidebar-admin-link {{ request()->routeIs('setting.public-links') ? 'is-active' : '' }}">
+                            <i class="ti ti-world-share"></i> Link Publik
+                        </a>
+                        @endif
+                        @if($user->hasRole('Admin'))
+                        <a href="{{ route('setting.api') }}" class="sidebar-admin-link {{ request()->routeIs('setting.api') ? 'is-active' : '' }}">
+                            <i class="ti ti-api"></i> Endpoint API
+                        </a>
+                        @endif
+                    </div>
+                </li>
+
+                <!-- BACKUP DATABASE -->
+                <li class="nav-item">
+                    <a href="{{ route('setting.backup') }}" class="nav-link {{ request()->routeIs('setting.backup') ? 'active' : '' }}">
+                        <i class="ti ti-database"></i> Backup Database
+                    </a>
+                </li>
+
+                <!-- PANDUAN & INFORMASI Group -->
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Panduan &amp; Informasi</div>
+                        <a href="{{ route('profile.panduan') }}" class="sidebar-admin-link {{ request()->routeIs('profile.panduan') ? 'is-active' : '' }}">
+                            <i class="ti ti-book"></i> Panduan
+                        </a>
+                        <a href="{{ route('setting.about') }}" class="sidebar-admin-link {{ request()->routeIs('setting.about') ? 'is-active' : '' }}">
+                            <i class="ti ti-info-circle"></i> About
+                        </a>
+                        <a href="{{ route('help.admin.index') }}" class="sidebar-admin-link {{ request()->routeIs('help.admin.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-help-circle"></i> Help
+                        </a>
+                    </div>
+                </li>
+            </ul>
+            @else
+            @php
+                $guruEnabledMenus = $menuVisibility['guru'] ?? [];
+                $siswaEnabledMenus = $menuVisibility['siswa'] ?? [];
+            @endphp
+            <ul class="sidebar-nav">
+                <!-- Dashboard -->
+                <li class="nav-item">
+                    <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}">
+                        <i class="ti ti-layout-dashboard"></i> Dashboard
+                    </a>
+                </li>
+                @if($isGuru && (empty($guruEnabledMenus) || in_array('integrations_erapor_sso', $guruEnabledMenus)))
+                <li class="nav-item">
+                    <a href="{{ route('integrations.erapor.sso') }}" class="nav-link {{ request()->routeIs('integrations.erapor.sso') ? 'active' : '' }}">
+                        <i class="ti ti-report-analytics"></i> e-Rapor
+                    </a>
+                </li>
+                @endif
+                @if($user && $user->hasRole('Siswa') && (empty($siswaEnabledMenus) || in_array('integrations_erapor_sso', $siswaEnabledMenus)))
+                <li class="nav-item">
+                    <a href="{{ route('integrations.erapor.sso') }}" class="nav-link {{ request()->routeIs('integrations.erapor.sso') ? 'active' : '' }}">
+                        <i class="ti ti-report-analytics"></i> e-Rapor
+                    </a>
+                </li>
+                @endif
+
+                <!-- Akademik -->
+                @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah','Pengawas Pembina','Guru','Guru Mapel','Guru Kelas','Guru BK','Guru Piket','Wali Kelas','Siswa']) && ((empty($guruEnabledMenus) || !empty(array_intersect(['akademik_jadwal_kbm','akademik_jadwal_piket','akademik_pengaturan_jam','akademik_pengembangan_diri','akademik_beban_kerja_guru','akademik_sk_tugas','akademik_komponen_penilaian','akademik_mata_pelajaran','akademik_modul_ajar','akademik_editor_modul','kartu_login','integrations_cbt_sso'], $guruEnabledMenus))) || ($user->hasRole('Siswa') && (empty($siswaEnabledMenus) || !empty(array_intersect(['kartu_login','integrations_cbt_sso'], $siswaEnabledMenus))))))
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subAkademik" aria-expanded="{{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','tugas_guru.*','komponen_nilai.*','mata_pelajaran.*','rencana_pembelajaran.*','editor_modul.*']) ? 'true' : 'false' }}">
                         <i class="ti ti-school"></i> Akademik
                         <i class="ti ti-chevron-right nav-arrow"></i>
                     </a>
-                    <div class="collapse {{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','tugas_guru.*','komponen_nilai.*','mata_pelajaran.*','rencana_pembelajaran.*']) ? 'show' : '' }}" id="subAkademik">
+                    <div class="collapse {{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','tugas_guru.*','komponen_nilai.*','mata_pelajaran.*','rencana_pembelajaran.*','editor_modul.*','akademik.supervisi','akademik.supervisi.*','akademik.tool']) ? 'show' : '' }}" id="subAkademik">
                         <ul class="sidebar-subnav">
+                            @if(empty($guruEnabledMenus) || in_array('akademik_jadwal_kbm', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('jadwal-kbm.index') }}" class="nav-link {{ request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*']) ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Jadwal KBM</a></li>
-                            @if($isGuruPiket || $user->hasAnyRole(['Admin','Kepala Sekolah']))
+                            @endif
+                            @if(($isGuruPiket || ($user && $user->hasAnyRole(['Admin','Kepala Sekolah']))) && (empty($guruEnabledMenus) || in_array('akademik_jadwal_piket', $guruEnabledMenus)))
                                 <li class="nav-item"><a href="{{ route('guru_piket.index') }}" class="nav-link {{ request()->routeIs('guru_piket.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Jadwal Piket</a></li>
                             @endif
-                            @if($user->hasAnyRole(['Admin','Kepala Sekolah']))
+                            @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah']) && (empty($guruEnabledMenus) || in_array('akademik_pengaturan_jam', $guruEnabledMenus)))
                                 <li class="nav-item"><a href="{{ url('/pengaturan-jam') }}" class="nav-link {{ request()->is('pengaturan-jam*') || request()->routeIs('jadwal_kbm.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Pengaturan Jam</a></li>
                             @endif
-                                @if($user->hasAnyRole(['Admin','Kepala Sekolah']))
-                                    <li class="nav-item"><a href="{{ route('pengembangan.index') }}" class="nav-link {{ request()->routeIs('pengembangan.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Pengembangan Diri</a></li>
-                                @endif
-                            @if(!auth()->user()->hasRole('Siswa'))
+                            @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah']) && (empty($guruEnabledMenus) || in_array('akademik_pengembangan_diri', $guruEnabledMenus)))
+                                <li class="nav-item"><a href="{{ route('pengembangan.index') }}" class="nav-link {{ request()->routeIs('pengembangan.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Pengembangan Diri</a></li>
+                            @endif
+                            @if($user && ($user->guru_id || $user->siswa_id) && (empty($guruEnabledMenus) || in_array('akademik_pengembangan_diri', $guruEnabledMenus)))
+                                <li class="nav-item"><a href="{{ route('pengembangan.my_certificates') }}" class="nav-link {{ request()->routeIs('pengembangan.my_certificates') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Pengembangan Diri</a></li>
+                            @endif
+                            @if(!($user && $user->hasRole('Siswa')) && (empty($guruEnabledMenus) || in_array('akademik_beban_kerja_guru', $guruEnabledMenus)))
                                 <li class="nav-item"><a href="{{ route('tugas_guru.index') }}" class="nav-link {{ request()->routeIs('tugas_guru.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Beban Kerja Guru</a></li>
                             @endif
-                            @if(!auth()->user()->hasRole('Siswa'))
+                            @if(!($user && $user->hasRole('Siswa')) && (empty($guruEnabledMenus) || in_array('akademik_sk_tugas', $guruEnabledMenus)))
                                 <li class="nav-item"><a href="{{ route('sk_tugas.index') }}" class="nav-link {{ request()->routeIs('sk_tugas.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> SK TUGAS</a></li>
                             @endif
-                            @if($isGuru)
+                            @if($isGuru && (empty($guruEnabledMenus) || in_array('akademik_komponen_penilaian', $guruEnabledMenus)))
                                 <li class="nav-item"><a href="{{ route('komponen_nilai.index') }}" class="nav-link {{ request()->routeIs('komponen_nilai.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Komponen Penilaian</a></li>
+                            @endif
+                            @if($isGuru && (empty($guruEnabledMenus) || in_array('akademik_mata_pelajaran', $guruEnabledMenus)))
                                 <li class="nav-item"><a href="{{ route('mata_pelajaran.guru') }}" class="nav-link {{ request()->routeIs(['mata_pelajaran.guru','mata_pelajaran.*']) ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Mata Pelajaran</a></li>
-                                <li class="nav-item"><a href="{{ route('rencana_pembelajaran.index') }}" class="nav-link {{ request()->routeIs('rencana_pembelajaran.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Rencana Pembelajaran</a></li>
+                            @endif
+                            @if(($isGuru && (empty($guruEnabledMenus) || in_array('kartu_login', $guruEnabledMenus))) || ($user && $user->hasRole('Siswa') && (empty($siswaEnabledMenus) || in_array('kartu_login', $siswaEnabledMenus))))
+                                <li class="nav-item"><a href="{{ route('kartu_login.personal') }}" class="nav-link {{ request()->routeIs('kartu_login.personal') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Kartu Login</a></li>
+                            @endif
+                            @if(($isGuru && ($cbtSsoEnabled ?? false) && (empty($guruEnabledMenus) || in_array('integrations_cbt_sso', $guruEnabledMenus, true))) || ($user && $user->hasRole('Siswa') && ($cbtSsoEnabled ?? false) && (empty($siswaEnabledMenus) || in_array('integrations_cbt_sso', $siswaEnabledMenus, true))))
+                                <li class="nav-item"><a href="{{ route('sso.cbt.login') }}" class="nav-link {{ request()->routeIs('sso.cbt.login') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Login CBT</a></li>
+                            @endif
+                            @if(($isGuru && (empty($guruEnabledMenus) || in_array('akademik_modul_ajar', $guruEnabledMenus))) || request()->routeIs('rencana_pembelajaran.edit'))
+                                <li class="nav-item"><a href="{{ url('/modul-ajar') }}" class="nav-link {{ request()->is('modul-ajar*') && !request()->is('modul-ajar/editor*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Modul Ajar</a></li>
+                            @endif
+                            @if($isGuru && (empty($guruEnabledMenus) || in_array('akademik_editor_modul', $guruEnabledMenus)))
+                                <li class="nav-item"><a href="{{ route('akademik.editor_modul.index') }}" class="nav-link {{ request()->routeIs('akademik.editor_modul.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Edit Modul Ajar</a></li>
+                            @endif
+                            @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah','Pengawas Pembina','Guru','Guru Mapel','Guru Kelas','Guru BK','Guru Piket','Wali Kelas','Siswa']) && (empty($guruEnabledMenus) || in_array('akademik_tool', $guruEnabledMenus)))
+                                <li class="nav-item"><a href="{{ route('akademik.tool') }}" class="nav-link {{ request()->routeIs('akademik.tool') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Tool</a></li>
+                            @endif
+                            @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah','Pengawas Pembina']))
+                                <li class="nav-item"><a href="{{ route('akademik.supervisi') }}" class="nav-link {{ request()->routeIs('akademik.supervisi') || request()->routeIs('akademik.supervisi.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Supervisi</a></li>
                             @endif
                         </ul>
                     </div>
@@ -862,28 +1560,57 @@
                 @endif
 
                 <!-- Pembelajaran (Guru) -->
-                @if($isGuru)
+                @if($isGuru && $user->guru_id)
                 <li class="nav-item">
-                    <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subPembelajaran" aria-expanded="{{ request()->routeIs(['agenda_kelas.*','agenda_guru.*','absensi.*','nilai.*','rekap_nilai.*','materi_pembelajaran.*','ekskul.*']) ? 'true' : 'false' }}">
+                    <a href="{{ route('guru.absensi_guru.laporan') }}" class="nav-link {{ request()->routeIs('guru.absensi_guru.laporan') ? 'active' : '' }}">
+                        <i class="ti ti-report"></i> Rekap Absensi Saya
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('guru.absensi_guru.pengajuan') }}" class="nav-link {{ request()->routeIs('guru.absensi_guru.pengajuan*') ? 'active' : '' }}">
+                        <i class="ti ti-calendar-plus"></i> Pengajuan Absensi
+                    </a>
+                </li>
+                @endif
+                @if($isGuru && (empty($guruEnabledMenus) || !empty(array_intersect(['pembelajaran_absensi','pembelajaran_agenda_kelas','pembelajaran_agenda_guru','pembelajaran_nilai','pembelajaran_rekap_nilai','pembelajaran_nilai_akhir','pembelajaran_materi','pembelajaran_pembina_ekskul'], $guruEnabledMenus))))
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subPembelajaran" aria-expanded="{{ request()->routeIs(['agenda_kelas.*','agenda_guru.*','absensi.*','nilai.*','rekap_nilai.*','nilai_akhir.*','materi_pembelajaran.*','ekskul.*']) ? 'true' : 'false' }}">
                         <i class="ti ti-book"></i> Pembelajaran
                         <i class="ti ti-chevron-right nav-arrow"></i>
                     </a>
-                    <div class="collapse {{ request()->routeIs(['agenda_kelas.*','agenda_guru.*','absensi.*','nilai.*','rekap_nilai.*','materi_pembelajaran.*','ekskul.*']) ? 'show' : '' }}" id="subPembelajaran">
+                    <div class="collapse {{ request()->routeIs(['agenda_kelas.*','agenda_guru.*','absensi.*','nilai.*','rekap_nilai.*','nilai_akhir.*','materi_pembelajaran.*','ekskul.*']) ? 'show' : '' }}" id="subPembelajaran">
                         <ul class="sidebar-subnav">
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_absensi', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('absensi.index', ['mode' => 'academic']) }}" class="nav-link {{ request()->routeIs('absensi.*') && $isModeAcademic ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Absensi</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_agenda_kelas', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('agenda_kelas.index') }}" class="nav-link {{ request()->routeIs('agenda_kelas.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Agenda Kelas</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_agenda_guru', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('agenda_guru.index', ['mode' => 'academic']) }}" class="nav-link {{ request()->routeIs('agenda_guru.*') && $isModeAcademic ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Agenda Guru</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_nilai', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('nilai.index') }}" class="nav-link {{ request()->routeIs('nilai.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Nilai</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_rekap_nilai', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('rekap_nilai.index') }}" class="nav-link {{ request()->routeIs('rekap_nilai.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Rekap Nilai</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_nilai_akhir', $guruEnabledMenus))
+                            <li class="nav-item"><a href="{{ route('nilai_akhir.index') }}" class="nav-link {{ request()->routeIs('nilai_akhir.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Penilaian Akhir</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_materi', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('materi_pembelajaran.index') }}" class="nav-link {{ request()->routeIs('materi_pembelajaran.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Materi</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('pembelajaran_pembina_ekskul', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('ekskul.index') }}" class="nav-link {{ request()->routeIs('ekskul.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Pembina Ekskul</a></li>
+                            @endif
                         </ul>
                     </div>
                 </li>
                 @endif
 
                 <!-- Pembelajaran (Siswa) -->
-                @if($user->hasRole('Siswa'))
+                @if($user && $user->hasRole('Siswa') && (empty($siswaEnabledMenus) || in_array('pembelajaran_materi', $siswaEnabledMenus)))
                 <li class="nav-item">
                     <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subPembelajaranSiswa" aria-expanded="{{ request()->routeIs('siswa.pembelajaran.*') ? 'true' : 'false' }}">
                         <i class="ti ti-book"></i> Pembelajaran
@@ -891,31 +1618,39 @@
                     </a>
                     <div class="collapse {{ request()->routeIs('siswa.pembelajaran.*') ? 'show' : '' }}" id="subPembelajaranSiswa">
                         <ul class="sidebar-subnav">
+                            @if(empty($siswaEnabledMenus) || in_array('pembelajaran_materi', $siswaEnabledMenus))
                             <li class="nav-item"><a href="{{ route('siswa.pembelajaran.materi') }}" class="nav-link {{ request()->routeIs('siswa.pembelajaran.materi') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Materi</a></li>
+                            @endif
                         </ul>
                     </div>
                 </li>
                 @endif
 
                 <!-- Piket KBM -->
-                @if($isGuruPiket)
+                @if($isGuruPiket && (empty($guruEnabledMenus) || !empty(array_intersect(['piket_kbm_absensi_guru','piket_kbm_absensi_siswa','piket_kbm_pelanggaran'], $guruEnabledMenus))))
                 <li class="nav-item">
-                    <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subPiket" aria-expanded="{{ request()->routeIs(['agenda_guru.*','absensi.*','piket.pelanggaran.*']) ? 'true' : 'false' }}">
+                    <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subPiket" aria-expanded="{{ request()->routeIs(['piket.absensi_guru.*','admin.absensi_guru.*','agenda_guru.*','absensi.*','piket.pelanggaran.*']) ? 'true' : 'false' }}">
                         <i class="ti ti-shield-checkered"></i> Piket KBM
                         <i class="ti ti-chevron-right nav-arrow"></i>
                     </a>
-                    <div class="collapse {{ request()->routeIs(['agenda_guru.*','absensi.*','piket.pelanggaran.*']) ? 'show' : '' }}" id="subPiket">
+                    <div class="collapse {{ request()->routeIs(['piket.absensi_guru.*','admin.absensi_guru.*','agenda_guru.*','absensi.*','piket.pelanggaran.*']) ? 'show' : '' }}" id="subPiket">
                         <ul class="sidebar-subnav">
-                            <li class="nav-item"><a href="{{ route('agenda_guru.index') }}" class="nav-link {{ request()->routeIs('agenda_guru.*') && $isModePiket ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Absensi Guru</a></li>
+                            @if(empty($guruEnabledMenus) || in_array('piket_kbm_absensi_guru', $guruEnabledMenus))
+                            <li class="nav-item"><a href="{{ route('piket.absensi_guru.index') }}" class="nav-link {{ request()->routeIs('piket.absensi_guru.*') || (request()->routeIs('agenda_guru.*') && $isModePiket) ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Absensi Guru</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('piket_kbm_absensi_siswa', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('absensi.index') }}" class="nav-link {{ request()->routeIs('absensi.*') && $isModePiket ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Absensi Siswa</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('piket_kbm_pelanggaran', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('piket.pelanggaran.index') }}" class="nav-link {{ request()->routeIs('piket.pelanggaran.*') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Pelanggaran</a></li>
+                            @endif
                         </ul>
                     </div>
                 </li>
                 @endif
 
                 <!-- Wali Kelas -->
-                @if($isWali)
+                @if($isWali && (empty($guruEnabledMenus) || !empty(array_intersect(['wali_kelas_dashboard','wali_kelas_data_siswa','wali_kelas_absensi_kelas','wali_kelas_laporan_guru','wali_kelas_nilai_siswa','wali_kelas_rekap_nilai'], $guruEnabledMenus))))
                 <li class="nav-item">
                     <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subWali" aria-expanded="{{ request()->routeIs('wali_kelas.*') ? 'true' : 'false' }}">
                         <i class="ti ti-users-group"></i> Wali Kelas
@@ -923,12 +1658,22 @@
                     </a>
                     <div class="collapse {{ request()->routeIs('wali_kelas.*') ? 'show' : '' }}" id="subWali">
                         <ul class="sidebar-subnav">
+                            @if(empty($guruEnabledMenus) || in_array('wali_kelas_dashboard', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('wali_kelas.index') }}" class="nav-link {{ request()->routeIs('wali_kelas.index') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Dashboard</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('wali_kelas_data_siswa', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('wali_kelas.siswa') }}" class="nav-link {{ request()->routeIs('wali_kelas.siswa') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Data Siswa</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('wali_kelas_absensi_kelas', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('wali_kelas.absensi') }}" class="nav-link {{ request()->routeIs('wali_kelas.absensi') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Absensi Kelas</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('wali_kelas_laporan_guru', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('wali_kelas.laporan_guru') }}" class="nav-link {{ request()->routeIs('wali_kelas.laporan_guru') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Laporan Guru</a></li>
+                            @endif
+                            @if(empty($guruEnabledMenus) || in_array('wali_kelas_nilai_siswa', $guruEnabledMenus))
                             <li class="nav-item"><a href="{{ route('wali_kelas.nilai') }}" class="nav-link {{ request()->routeIs('wali_kelas.nilai') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Nilai Siswa</a></li>
-                            @if($kelasBindaan)
+                            @endif
+                            @if(($kelasBindaan) && (empty($guruEnabledMenus) || in_array('wali_kelas_rekap_nilai', $guruEnabledMenus)))
                             <li class="nav-item"><a href="{{ route('rekap_nilai.index', ['wali_kelas' => 1, 'kelas_id' => $kelasBindaan->id]) }}" class="nav-link {{ request()->routeIs('rekap_nilai.*') && request()->boolean('wali_kelas') ? 'active' : '' }}"><i class="ti ti-circle-filled"></i> Rekap Nilai</a></li>
                             @endif
                         </ul>
@@ -937,7 +1682,7 @@
                 @endif
 
                 <!-- Guru BK -->
-                @if($user->hasRole('Guru BK'))
+                @if($user && $user->hasRole('Guru BK') && (empty($guruEnabledMenus) || in_array('guru_bk', $guruEnabledMenus)))
                 <li class="nav-item">
                     <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subBk" aria-expanded="{{ request()->routeIs('guru_bk_layanan.*') ? 'true' : 'false' }}">
                         <i class="ti ti-user-plus"></i> Guru BK
@@ -964,7 +1709,7 @@
                 @endif
 
                 <!-- Data Master -->
-                @if($user->hasAnyRole(['Admin','Kepala Sekolah','Wakil Kepala Sekolah']))
+                @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah','Wakil Kepala Sekolah']))
                 <li class="nav-item">
                     <a href="#" class="nav-link" data-bs-toggle="collapse" data-bs-target="#subMaster" aria-expanded="{{ request()->routeIs(['sekolah.*','kepala_sekolah.*','wakil_kepala_sekolah.*','guru_bk.*','guru.*','pembina.*','guru_piket.*','users.*','siswa.*','kelas.*','mata_pelajaran.*','tugas_guru.*','kegiatan.*','jenis_pelanggaran.*','ekskul.*','asc_timetable.*']) ? 'true' : 'false' }}">
                         <i class="ti ti-database"></i> Data Master
@@ -1043,6 +1788,11 @@
                                 </a>
                             </li>
                             <li class="nav-item">
+                                <a href="{{ route('jenis_kegiatan.index') }}" class="nav-link {{ request()->routeIs('jenis_kegiatan.*') ? 'active' : '' }}">
+                                    <i class="ti ti-circle-filled"></i> Jenis Kegiatan
+                                </a>
+                            </li>
+                            <li class="nav-item">
                                 <a href="{{ route('jenis_pelanggaran.index') }}" class="nav-link {{ request()->routeIs('jenis_pelanggaran.*') ? 'active' : '' }}">
                                     <i class="ti ti-circle-filled"></i> Jenis Pelanggaran
                                 </a>
@@ -1080,7 +1830,7 @@
                                     <i class="ti ti-circle-filled"></i> Panduan
                                 </a>
                             </li>
-                            @if($user->hasAnyRole(['Admin','Kepala Sekolah']))
+                            @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah']))
                             <li class="nav-item">
                                 <a href="{{ route('tahun_ajaran.index') }}" class="nav-link {{ request()->routeIs('tahun_ajaran.index') ? 'active' : '' }}">
                                     <i class="ti ti-circle-filled"></i> Dashboard Pengaturan
@@ -1097,21 +1847,38 @@
                                 </a>
                             </li>
                             <li class="nav-item">
+                                <a href="{{ route('setting.kata_terlarang') }}" class="nav-link {{ request()->routeIs('setting.kata_terlarang*') ? 'active' : '' }}">
+                                    <i class="ti ti-circle-filled"></i> Kata Terlarang
+                                </a>
+                            </li>
+                            <li class="nav-item">
                                 <a href="{{ route('setting.header') }}" class="nav-link {{ request()->routeIs('setting.header*') ? 'active' : '' }}">
                                     <i class="ti ti-circle-filled"></i> Edit Header
                                 </a>
                             </li>
                             <li class="nav-item">
-                                <a href="{{ route('setting.absensi') }}" class="nav-link {{ request()->routeIs('setting.absensi*') ? 'active' : '' }}">
-                                    <i class="ti ti-circle-filled"></i> Pengaturan Absen
+                                <a href="{{ route('setting.absensi') }}" class="nav-link {{ request()->routeIs(['setting.absensi*','setting.menu*']) ? 'active' : '' }}">
+                                    <i class="ti ti-circle-filled"></i> Pengaturan
                                 </a>
                             </li>
+                            @if($user->hasRole('Admin'))
+                            <li class="nav-item">
+                                <a href="{{ route('setting.guru_piket_popup') }}" class="nav-link {{ request()->routeIs('setting.guru_piket_popup*') ? 'active' : '' }}">
+                                    <i class="ti ti-circle-filled"></i> Popup Guru Piket
+                                </a>
+                            </li>
+                            @endif
                             <li class="nav-item">
                                 <a href="{{ route('setting.backup') }}" class="nav-link {{ request()->routeIs('setting.backup') ? 'active' : '' }}">
                                     <i class="ti ti-circle-filled"></i> Backup Database
                                 </a>
                             </li>
-                            @if($user->hasAnyRole(['Admin','Kepala Sekolah']))
+                            <li class="nav-item">
+                                <a href="{{ route('setting.about') }}" class="nav-link {{ request()->routeIs('setting.about') ? 'active' : '' }}">
+                                    <i class="ti ti-circle-filled"></i> About
+                                </a>
+                            </li>
+                            @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah']))
                             <li class="nav-item">
                                 <a href="{{ route('help.admin.index') }}" class="nav-link {{ request()->routeIs('help.admin.*') ? 'active' : '' }}">
                                     <i class="ti ti-circle-filled"></i> Help
@@ -1123,6 +1890,7 @@
                     </div>
                 </li>
             </ul>
+            @endif
         </nav>
 
         <!-- Footer -->
@@ -1153,7 +1921,7 @@
             <ul class="topbar-nav">
                 <li><a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}"><i class="ti ti-layout-dashboard me-1"></i> Dashboard</a></li>
                 <li><a href="{{ route('absensi.index') }}" class="nav-link {{ request()->routeIs('absensi.*') ? 'active' : '' }}"><i class="ti ti-clipboard-list me-1"></i> Absensi</a></li>
-                @if($user->hasAnyRole(['Admin','Kepala Sekolah','Wakil Kepala Sekolah']))
+                @if($user && $user->hasAnyRole(['Admin','Kepala Sekolah','Wakil Kepala Sekolah']))
                 <li><a href="{{ route('siswa.index') }}" class="nav-link {{ request()->routeIs('siswa.*') ? 'active' : '' }}"><i class="ti ti-users me-1"></i> Siswa</a></li>
                 @endif
             </ul>
@@ -1168,7 +1936,7 @@
                         <li>
                             <div class="px-3 py-2">
                                 <div class="fw-semibold">{{ $user->name ?? 'User' }}</div>
-                                <div class="text-muted small">{{ $user->role->role_name ?? 'User' }}</div>
+                                <div class="text-muted small">{{ $user?->role?->role_name ?? 'User' }}</div>
                             </div>
                         </li>
                         <li><hr class="dropdown-divider m-0"></li>
@@ -1195,9 +1963,14 @@
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
             @endif
-            @if($errors->any())
+            @if(isset($errors) && $errors->any())
             <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="ti ti-alert-triangle me-2"></i> Terdapat kesalahan pada formulir.
+                <div class="fw-semibold mb-1"><i class="ti ti-alert-triangle me-2"></i>Terdapat kesalahan pada formulir:</div>
+                <ul class="mb-0">
+                    @foreach($errors->all() as $message)
+                        <li>{{ $message }}</li>
+                    @endforeach
+                </ul>
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
             @endif
@@ -1206,6 +1979,14 @@
             @yield('page-header')
 
             <!-- Main Yield -->
+            @if(auth()->check() && auth()->user()->siswa_id && auth()->user()->status_foto === 'tidak_layak')
+                <div class="container-fluid mt-3">
+                    <div class="alert alert-warning" role="alert">
+                        Foto profil Anda tidak memenuhi ketentuan kriteria foto profil di SIMADIS dan sementara diganti dengan foto default. Anda wajib
+                        <a href="{{ route('profile.edit') }}" class="alert-link">mengganti foto profil</a>.
+                    </div>
+                </div>
+            @endif
             @yield('content')
         </main>
     </div>
@@ -1213,9 +1994,48 @@
 
 <form id="logout-form" action="{{ route('logout') }}" method="POST" class="d-none">@csrf</form>
 
+@php($guruPiketLoginPopup = session()->pull('guru_piket_login_popup'))
+@if(is_array($guruPiketLoginPopup))
+<div class="modal fade" id="guruPiketLoginPopup" tabindex="-1" aria-labelledby="guruPiketLoginPopupTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="guruPiketLoginPopupTitle">{{ $guruPiketLoginPopup['title'] ?? 'Informasi Tugas Piket' }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body guru-piket-popup-content">{!! $guruPiketLoginPopup['content'] ?? '' !!}</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Mengerti</button>
+            </div>
+        </div>
+    </div>
+</div>
+<style>
+    .guru-piket-popup-content {
+        overflow-wrap: anywhere;
+    }
+    .guru-piket-popup-content table {
+        max-width: 100%;
+        border-collapse: collapse;
+    }
+    .guru-piket-popup-content img {
+        max-width: 100%;
+        height: auto;
+    }
+</style>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const popup = document.getElementById('guruPiketLoginPopup');
+        if (popup && window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(popup).show();
+        }
+    });
+</script>
+@endif
+
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="{{ asset('vendor/tabler/dist/js/tabler.min.js') }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/js/tabler.min.js"></script>
 @stack('js')
 
 <!-- Toast Container -->
@@ -1244,6 +2064,39 @@
 
 <script>
     // Sidebar toggle functionality
+    const SIDEBAR_STATE_KEY = 'simadis_sidebar_collapsed';
+
+    function setSidebarState(collapsed) {
+        try {
+            window.localStorage.setItem(SIDEBAR_STATE_KEY, collapsed ? '1' : '0');
+        } catch (e) {
+            console.warn('Cannot persist sidebar state', e);
+        }
+    }
+
+    function getSidebarState() {
+        try {
+            return window.localStorage.getItem(SIDEBAR_STATE_KEY) === '1';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function applySidebarState() {
+        const sidebar = document.getElementById('sidebar');
+        const mainContent = document.getElementById('mainContent');
+        if (!sidebar || !mainContent) return;
+
+        const collapsed = getSidebarState();
+        if (window.innerWidth >= 992) {
+            sidebar.classList.toggle('collapsed', collapsed);
+            mainContent.classList.toggle('sidebar-hidden', collapsed);
+        } else {
+            sidebar.classList.remove('collapsed');
+            mainContent.classList.remove('sidebar-hidden');
+        }
+    }
+
     function toggleSidebar() {
         const sidebar = document.getElementById('sidebar');
         const mainContent = document.getElementById('mainContent');
@@ -1253,8 +2106,10 @@
             sidebar.classList.toggle('mobile-open');
             overlay.classList.toggle('show');
         } else {
+            const isCollapsed = !sidebar.classList.contains('collapsed');
             sidebar.classList.toggle('collapsed');
             mainContent.classList.toggle('sidebar-hidden');
+            setSidebarState(isCollapsed);
         }
     }
 
@@ -1270,11 +2125,45 @@
         if (window.innerWidth >= 992) {
             document.getElementById('sidebarOverlay').classList.remove('show');
             document.getElementById('sidebar').classList.remove('mobile-open');
+            applySidebarState();
         }
     });
 
     // Initialize Toast and Topbar interactions
     document.addEventListener('DOMContentLoaded', function() {
+        applySidebarState();
+
+        document.querySelectorAll('.sidebar-admin-trigger').forEach(function(trigger) {
+            trigger.addEventListener('click', function(e) {
+                e.preventDefault();
+                var targetSelector = this.getAttribute('data-target');
+                var target = targetSelector ? document.querySelector(targetSelector) : null;
+                var willOpen = this.getAttribute('aria-expanded') !== 'true';
+
+                document.querySelectorAll('.sidebar-admin-trigger').forEach(function(otherTrigger) {
+                    otherTrigger.setAttribute('aria-expanded', 'false');
+                    var otherTarget = otherTrigger.getAttribute('data-target') ? document.querySelector(otherTrigger.getAttribute('data-target')) : null;
+                    if (otherTarget) {
+                        otherTarget.classList.remove('is-open');
+                    }
+                });
+
+                this.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+                if (target) {
+                    target.classList.toggle('is-open', willOpen);
+                }
+            });
+        });
+
+        document.querySelectorAll('.sidebar-admin-link, .sidebar-admin-sublink').forEach(function(item) {
+            item.addEventListener('click', function() {
+                document.querySelectorAll('.sidebar-admin-link, .sidebar-admin-sublink').forEach(function(otherItem) {
+                    otherItem.classList.remove('is-active');
+                });
+                this.classList.add('is-active');
+            });
+        });
+
         // Manual collapse toggle for sidebar nav to fix freeze issue
         document.querySelectorAll('.sidebar-nav .nav-link[data-bs-toggle="collapse"]').forEach(function(link) {
             link.addEventListener('click', function(e) {

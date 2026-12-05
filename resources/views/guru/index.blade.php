@@ -94,9 +94,9 @@
                     <td>{{ $it->telepon ?? '-' }}</td>
                     <td>
                         @if($it->jenis_kelamin == 'L')
-                            <span class="badge bg-blue-lt text-blue">Laki-laki</span>
+                            <span class="badge badge-laki">Laki-laki</span>
                         @elseif($it->jenis_kelamin == 'P')
-                            <span class="badge bg-pink-lt text-pink">Perempuan</span>
+                            <span class="badge badge-perempuan">Perempuan</span>
                         @else
                             <span class="text-muted">-</span>
                         @endif
@@ -117,8 +117,14 @@
                             @if(!$it->user)
                                 <form action="{{ route('guru.generate-account', $it->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Generate akun otomatis untuk guru ini?')">
                                     @csrf
-                                    <button type="submit" class="btn btn-sm btn-outline-success btn-modern" title="Generate Akun">
+                                    <button type="submit" class="btn btn-sm btn-outline-success btn-modern" title="Generate Akun Guru">
                                         <i class="ti ti-key"></i>
+                                    </button>
+                                </form>
+                                <form action="{{ route('guru.generate-pengawas-account', $it->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Generate akun Pengawas Pembina untuk guru ini?')">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline-primary btn-modern" title="Generate Akun Pengawas Pembina">
+                                        <i class="ti ti-shield-check"></i>
                                     </button>
                                 </form>
                             @endif
