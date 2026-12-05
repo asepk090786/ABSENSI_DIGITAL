@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\CbtSsoTicket;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\IntegrationSettings;
 use App\Services\SettingsManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Http\Middleware\VerifyCsrfToken;
@@ -177,10 +178,13 @@ class CbtSsoFeatureToggleTest extends TestCase
         $teacher = $this->createUserWithRole('Guru');
         $this->settings->set('integrations.cbt_sso.enabled', true);
         config(['services.cbt_sso.start_url' => 'https://cbt.example.test/sso/start']);
+        app(IntegrationSettings::class)->save([
+            'cbt_sso_start_url' => 'https://cbt-dashboard.example.test/sso/start',
+        ]);
 
         $this->actingAs($teacher)
             ->get(route('sso.cbt.login'))
-            ->assertRedirect('https://cbt.example.test/sso/start')
+            ->assertRedirect('https://cbt-dashboard.example.test/sso/start')
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertHeader('Referrer-Policy', 'no-referrer');
 

@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Services\SettingsManager;
+use App\Services\IntegrationSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
 
 class EraporSsoController extends Controller
 {
-    public function redirect(SettingsManager $settings): RedirectResponse
+    public function redirect(SettingsManager $settings, IntegrationSettings $integrationSettings): RedirectResponse
     {
         $user = auth()->user();
         $isAdmin = $user->hasRole('Admin');
@@ -34,8 +35,8 @@ class EraporSsoController extends Controller
             $identity = trim((string) ($user->nip ?: $user->guru?->nip));
         }
 
-        $secret = (string) config('services.erapor.sso_secret');
-        $target = trim((string) config('services.erapor.sso_url'));
+        $secret = (string) $integrationSettings->get('simadis_sso_secret');
+        $target = trim((string) $integrationSettings->get('erapor_sso_url'));
         abort_unless($identity !== '' && $secret !== '' && filter_var($target, FILTER_VALIDATE_URL), 503, 'Akses cepat e-Rapor belum dikonfigurasi.');
 
         $payload = [

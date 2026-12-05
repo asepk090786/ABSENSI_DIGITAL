@@ -10,15 +10,16 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use App\Services\SettingsManager;
+use App\Services\IntegrationSettings;
 
 class CbtSsoController extends Controller
 {
-    public function login(Request $request, SettingsManager $settings)
+    public function login(Request $request, SettingsManager $settings, IntegrationSettings $integrationSettings)
     {
         $user = $request->user();
         abort_unless($this->canUseCbtSso($user, $settings), 403, 'Login Garuda CBT tidak tersedia untuk akun ini.');
 
-        $startUrl = (string) config('services.cbt_sso.start_url');
+        $startUrl = (string) $integrationSettings->get('cbt_sso_start_url');
         $start = parse_url($startUrl);
         abort_unless(
             $start
@@ -35,12 +36,12 @@ class CbtSsoController extends Controller
             ->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function launch(Request $request, SettingsManager $settings)
+    public function launch(Request $request, SettingsManager $settings, IntegrationSettings $integrationSettings)
     {
         $user = $request->user();
         abort_unless($this->canUseCbtSso($user, $settings), 403, 'Login Garuda CBT tidak tersedia untuk akun ini.');
 
-        $callbackUrl = (string) config('services.cbt_sso.callback_url');
+        $callbackUrl = (string) $integrationSettings->get('cbt_sso_callback_url');
         $callback = parse_url($callbackUrl);
         abort_unless(
             $callback

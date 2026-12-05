@@ -51,4 +51,14 @@ return [
         'api_key' => env('CBT_ASSESSMENT_FEED_API_KEY'),
     ],
 
+    'integrations' => [
+        'jwt_secret' => env('JWT_SECRET'),
+        'erapor_sso_url' => env('ERAPOR_SSO_URL'),
+        'simadis_sso_secret' => env('SIMADIS_SSO_SECRET'),
+        'cbt_sso_start_url' => env('CBT_SSO_START_URL'),
+        'cbt_sso_callback_url' => env('CBT_SSO_CALLBACK_URL'),
+        'cbt_assessment_feed_url' => env('CBT_ASSESSMENT_FEED_URL'),
+        'cbt_assessment_feed_api_key' => env('CBT_ASSESSMENT_FEED_API_KEY'),
+    ],
+
 ];

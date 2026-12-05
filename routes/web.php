@@ -6,6 +6,7 @@ use App\Http\Controllers\AgendaKelasController;
 use App\Http\Controllers\AgendaGuruController;
 use App\Http\Controllers\KataTerlarangController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\IntegrationSettingsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\UserManagementController;
@@ -646,6 +647,8 @@ Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function(){
             Route::get('/setting/link-publik', fn () => view('setting.public_links'))->name('setting.public-links');
         });
         Route::put('/setting/editor', [SettingController::class, 'updateEditor'])->name('setting.editor.update');
+        Route::get('/setting/integrasi', [IntegrationSettingsController::class, 'edit'])->middleware('role:Admin')->name('setting.integrations');
+        Route::put('/setting/integrasi', [IntegrationSettingsController::class, 'update'])->middleware('role:Admin')->name('setting.integrations.update');
         Route::put('/setting/jadwal-visibility', [SettingController::class, 'updateJadwalVisibility'])->name('setting.jadwal_visibility.update');
         // Database backup settings and actions
         Route::get('/setting/backup', [SettingController::class, 'backupIndex'])->name('setting.backup');

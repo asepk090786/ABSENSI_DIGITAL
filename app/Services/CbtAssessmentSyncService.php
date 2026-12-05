@@ -17,6 +17,10 @@ class CbtAssessmentSyncService
     private const SOURCE_SYSTEM = 'garudacbt';
     private const SUMATIF_TYPES = ['PTS', 'PAS', 'PAT', 'ASAS'];
 
+    public function __construct(private IntegrationSettings $integrationSettings)
+    {
+    }
+
     public function syncTeacher(string $teacherNip, TahunAjaran $year, Semester $semester): array
     {
         $teacherId = $this->teacherIdByNip($teacherNip);
@@ -202,8 +206,8 @@ class CbtAssessmentSyncService
 
     private function fetchFeed(string $teacherNip, TahunAjaran $year, Semester $semester): array
     {
-        $url = trim((string) config('services.cbt_assessment_feed.url'));
-        $apiKey = trim((string) config('services.cbt_assessment_feed.api_key'));
+        $url = trim((string) $this->integrationSettings->get('cbt_assessment_feed_url'));
+        $apiKey = trim((string) $this->integrationSettings->get('cbt_assessment_feed_api_key'));
         $parts = $url !== '' ? parse_url($url) : false;
         if (
             !is_array($parts)

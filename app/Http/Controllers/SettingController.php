@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Schema;
 use App\Services\BackupService;
 use App\Services\ProfilePhotoBackupService;
 use App\Services\SettingsManager;
+use App\Services\IntegrationSettings;
 use App\Services\AppVersionService;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Crypt;
@@ -311,7 +312,7 @@ class SettingController extends Controller
         return redirect()->route('setting.editor')->with('success', 'Pengaturan editor modul disimpan.');
     }
 
-    public function menu(SettingsManager $settings)
+    public function menu(SettingsManager $settings, IntegrationSettings $integrationSettings)
     {
         $menuVisibility = $settings->get('menu_visibility', [
             'guru' => [],
@@ -363,13 +364,13 @@ class SettingController extends Controller
             'standardSiswaMenus' => $standardSiswaMenus,
             'cbtSsoEnabled' => (bool) $settings->get('integrations.cbt_sso.enabled', false),
             'canManageCbtSso' => auth()->user()?->hasRole('Admin') ?? false,
-            'cbtMasterDataDryRunUrl' => $this->cbtMasterDataDryRunUrl(),
+            'cbtMasterDataDryRunUrl' => $this->cbtMasterDataDryRunUrl($integrationSettings),
         ]);
     }
 
-    private function cbtMasterDataDryRunUrl(): ?string
+    private function cbtMasterDataDryRunUrl(IntegrationSettings $integrationSettings): ?string
     {
-        $startUrl = (string) config('services.cbt_sso.start_url');
+        $startUrl = (string) $integrationSettings->get('cbt_sso_start_url');
         $parts = parse_url($startUrl);
 
         if (
@@ -405,14 +406,14 @@ class SettingController extends Controller
         return redirect()->route('setting.menu')->with('success', 'Pengaturan menu disimpan.');
     }
 
-    public function updateCbtSso(Request $request, SettingsManager $settings)
+    public function updateCbtSso(Request $request, SettingsManager $settings, IntegrationSettings $integrationSettings)
     {
         $validated = $request->validate([
             'cbt_sso_enabled' => ['required', 'boolean'],
         ]);
 
         if ((bool) $validated['cbt_sso_enabled']) {
-            $startUrl = (string) config('services.cbt_sso.start_url');
+            $startUrl = (string) $integrationSettings->get('cbt_sso_start_url');
             $start = parse_url($startUrl);
             if (
                 ! $start

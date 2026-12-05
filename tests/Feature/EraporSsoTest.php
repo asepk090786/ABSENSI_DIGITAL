@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Services\IntegrationSettings;
 use App\Services\SettingsManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -38,6 +39,25 @@ class EraporSsoTest extends TestCase
         $this->assertSame('guru', $payload['role']);
         $this->assertSame('198706152010011001', $payload['nip']);
         $this->assertSame('erapor', $payload['aud']);
+    }
+
+    public function test_erapor_sso_uses_dashboard_url_and_secret_over_environment_values(): void
+    {
+        app(IntegrationSettings::class)->save([
+            'erapor_sso_url' => 'https://erapor-new.example.test/sso/login',
+            'simadis_sso_secret' => 'dashboard-shared-secret',
+        ]);
+        $guru = $this->createUserWithRole('Guru', ['nip' => '198706152010011001']);
+
+        $response = $this->actingAs($guru)->get(route('integrations.erapor.sso'));
+
+        $response->assertRedirect();
+        $this->assertStringStartsWith(
+            'https://erapor-new.example.test/sso/login?token=',
+            $response->headers->get('Location')
+        );
+        $payload = $this->payloadFromResponse($response->headers->get('Location'), 'dashboard-shared-secret');
+        $this->assertSame('198706152010011001', $payload['nip']);
     }
 
     public function test_admin_receives_an_admin_sso_identity_without_a_teacher_nip(): void
@@ -84,13 +104,13 @@ class EraporSsoTest extends TestCase
         ], $attributes));
     }
 
-    private function payloadFromResponse(string $location): array
+    private function payloadFromResponse(string $location, string $secret = 'test-shared-secret'): array
     {
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
         $parts = explode('.', $query['token'] ?? '', 2);
         $this->assertCount(2, $parts);
 
-        $expectedSignature = hash_hmac('sha256', $parts[0], 'test-shared-secret');
+        $expectedSignature = hash_hmac('sha256', $parts[0], $secret);
         $this->assertSame($expectedSignature, $parts[1]);
 
         $encodedPayload = strtr($parts[0], '-_', '+/');

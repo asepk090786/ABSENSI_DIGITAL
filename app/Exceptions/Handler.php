@@ -34,6 +34,9 @@ class Handler extends ExceptionHandler
         'current_password',
         'password',
         'password_confirmation',
+        'jwt_secret',
+        'simadis_sso_secret',
+        'cbt_assessment_feed_api_key',
     ];
 
     /**

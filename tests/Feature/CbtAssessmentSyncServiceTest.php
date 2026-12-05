@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Semester;
 use App\Models\TahunAjaran;
 use App\Services\CbtAssessmentSyncService;
+use App\Services\IntegrationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,8 +24,12 @@ class CbtAssessmentSyncServiceTest extends TestCase
             'services.cbt_assessment_feed.url' => 'https://cbt.example.test/api/assessment_results',
             'services.cbt_assessment_feed.api_key' => 'test-key',
         ]);
+        app(IntegrationSettings::class)->save([
+            'cbt_assessment_feed_url' => 'https://cbt-dashboard.example.test/api/assessment_results',
+            'cbt_assessment_feed_api_key' => 'dashboard-test-key',
+        ]);
         Http::fake([
-            'https://cbt.example.test/api/assessment_results*' => Http::response($this->feed([
+            'https://cbt-dashboard.example.test/api/assessment_results*' => Http::response($this->feed([
                 'source_student_id' => '701',
                 'nis' => 'NIS-1',
                 'nisn' => 'NISN-1',
@@ -46,8 +51,8 @@ class CbtAssessmentSyncServiceTest extends TestCase
             'nilai' => 88.5,
             'source_status' => 'completed',
         ]);
-        Http::assertSent(fn (Request $request) => $request->hasHeader('X-API-Key', 'test-key')
-            && $request->url() === 'https://cbt.example.test/api/assessment_results?teacher_nip=12345');
+        Http::assertSent(fn (Request $request) => $request->hasHeader('X-API-Key', 'dashboard-test-key')
+            && $request->url() === 'https://cbt-dashboard.example.test/api/assessment_results?teacher_nip=12345');
     }
 
     public function test_ungraded_cbt_score_is_cleared_until_manual_correction_is_final(): void

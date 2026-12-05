@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\ApiKey;
 use App\Models\CbtSsoTicket;
+use App\Services\IntegrationSettings;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -13,12 +14,12 @@ class ReportCbtSsoStatus extends Command
 
     protected $description = 'Report aggregate CBT SSO integration health without personal data';
 
-    public function handle(): int
+    public function handle(IntegrationSettings $integrationSettings): int
     {
         $dayAgo = now()->subDay();
         $status = [
-            'cbt_sso_start_url_configured' => filled(config('services.cbt_sso.start_url')),
-            'cbt_sso_callback_url_configured' => filled(config('services.cbt_sso.callback_url')),
+            'cbt_sso_start_url_configured' => filled($integrationSettings->get('cbt_sso_start_url')),
+            'cbt_sso_callback_url_configured' => filled($integrationSettings->get('cbt_sso_callback_url')),
             'active_api_keys' => ApiKey::query()->whereNull('revoked_at')->count(),
             'api_keys_used_last_24h' => ApiKey::query()
                 ->whereNull('revoked_at')
