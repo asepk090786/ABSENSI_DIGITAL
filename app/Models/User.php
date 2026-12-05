@@ -4,14 +4,17 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 use App\Models\Role;
 use App\Models\Guru;
 use App\Models\KepalaSekolah;
 use App\Models\Siswa;
+use App\Models\TenagaPendidikan;
 
 class User extends Authenticatable
 {
-    use HasFactory;
+    use HasFactory, HasApiTokens, Notifiable;
 
     protected $fillable = [
         'name',
@@ -21,11 +24,13 @@ class User extends Authenticatable
         'password',
         'jenis_kelamin',
         'foto',
+        'status_foto',
         'is_active',
         'role_id',
         'guru_id',
         'kepala_sekolah_id',
         'siswa_id',
+        'tenaga_pendidikan_id',
     ];
 
     protected $casts = [
@@ -36,6 +41,11 @@ class User extends Authenticatable
         'password',
         'remember_token',
     ];
+
+    public function getFotoAttribute($value): ?string
+    {
+        return ($this->attributes['status_foto'] ?? null) === 'tidak_layak' ? null : $value;
+    }
 
     public function role()
     {
@@ -62,6 +72,37 @@ class User extends Authenticatable
         return $this->belongsTo(Siswa::class);
     }
 
+    public function tenagaPendidikan()
+    {
+        return $this->belongsTo(TenagaPendidikan::class);
+    }
+
+    public function tenagaPendidikans()
+    {
+        return $this->belongsToMany(TenagaPendidikan::class, 'tenaga_pendidikan_user')
+            ->withTimestamps();
+    }
+
+    public function getClassPosition(): ?string
+    {
+        if (! $this->siswa) {
+            return null;
+        }
+
+        $position = data_get($this->siswa, 'jabatan_kelas') ?? data_get($this->siswa, 'jabatan');
+
+        if (! is_string($position) || trim($position) === '') {
+            return null;
+        }
+
+        return mb_strtolower(trim($position));
+    }
+
+    public function hasClassPosition(): bool
+    {
+        return in_array($this->getClassPosition(), ['ketua', 'wakil', 'sekretaris'], true);
+    }
+
     public function roleNames(): array
     {
         $names = collect();
@@ -84,13 +125,31 @@ class User extends Authenticatable
             ->all();
     }
 
+    protected static array $roleEquivalents = [
+        'Admin' => ['Admin', 'Kepala Tata Usaha'],
+        'Kepala Sekolah' => ['Kepala Sekolah', 'Pengawas Pembina'],
+        'Pengawas Pembina' => ['Pengawas Pembina', 'Kepala Sekolah'],
+    ];
+
     public function hasRole(string $roleName): bool
     {
         $needle = mb_strtolower(trim($roleName));
+        $roleNames = collect($this->roleNames())->map(fn ($name) => mb_strtolower(trim($name)));
 
-        return collect($this->roleNames())->contains(function ($name) use ($needle) {
-            return mb_strtolower(trim($name)) === $needle;
-        });
+        if (isset(self::$roleEquivalents[trim($roleName)])) {
+            $equivalentNames = collect(self::$roleEquivalents[trim($roleName)])
+                ->map(fn ($name) => mb_strtolower(trim($name)));
+
+            return $roleNames->intersect($equivalentNames)->isNotEmpty();
+        }
+
+        return $roleNames->contains($needle);
+    }
+
+    public function hasAssignedRole(string $roleName): bool
+    {
+        return collect($this->roleNames())
+            ->contains(fn ($name) => mb_strtolower(trim($name)) === mb_strtolower(trim($roleName)));
     }
 
     public function hasAnyRole(array $roleNames): bool
@@ -102,5 +161,19 @@ class User extends Authenticatable
         }
 
         return false;
+    }
+
+    public function hasOnlyRole(string $roleName): bool
+    {
+        $roleNames = collect($this->roleNames())
+            ->map(fn ($name) => mb_strtolower(trim($name)));
+
+        return $roleNames->count() === 1
+            && $roleNames->contains(mb_strtolower(trim($roleName)));
+    }
+
+    public function hasOnlyTenagaPendidikanRole(): bool
+    {
+        return $this->hasOnlyRole('Tenaga Pendidikan');
     }
 }

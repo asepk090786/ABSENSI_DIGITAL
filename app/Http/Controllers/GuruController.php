@@ -58,6 +58,7 @@ class GuruController extends Controller
         $validated = $request->validate([
             'nama' => 'required|string|max:255',
             'nip' => 'nullable|string|max:50|unique:guru,nip',
+            'pangkat_golongan' => 'nullable|string|max:100',
             'email' => 'required|email|max:150|unique:guru,email',
             'telepon' => 'nullable|string|max:30',
             'alamat' => 'nullable|string',
@@ -71,6 +72,7 @@ class GuruController extends Controller
         $guru = Guru::create([
             'nama' => $validated['nama'],
             'nip' => $validated['nip'],
+            'pangkat_golongan' => $validated['pangkat_golongan'] ?? null,
             'email' => $validated['email'],
             'telepon' => $validated['telepon'],
             'alamat' => $validated['alamat'],
@@ -97,7 +99,11 @@ class GuruController extends Controller
 
     public function edit(Guru $guru)
     {
-        return view('guru.edit', compact('guru'));
+        $roles = Role::whereIn('role_name', ['Guru', 'Guru Mapel', 'Guru Kelas', 'Pengawas Pembina'])
+            ->orderBy('role_name')
+            ->get();
+
+        return view('guru.edit', compact('guru', 'roles'));
     }
 
     public function update(Request $request, Guru $guru)
@@ -105,6 +111,7 @@ class GuruController extends Controller
         $validated = $request->validate([
             'nama' => 'required|string|max:255',
             'nip' => 'nullable|string|max:50|unique:guru,nip,' . $guru->id,
+            'pangkat_golongan' => 'nullable|string|max:100',
             'kode_guru' => 'nullable|string|max:50|unique:guru,kode_guru,' . $guru->id,
             'username' => 'nullable|string|max:50|unique:guru,username,' . $guru->id,
             'password' => 'nullable|string|min:4|confirmed',
@@ -113,6 +120,7 @@ class GuruController extends Controller
             'tanggal_lahir' => 'nullable|date',
             'jenis_kelamin' => 'nullable|in:L,P',
             'email' => 'required|email|max:150|unique:guru,email,' . $guru->id,
+            'role_id' => 'nullable|exists:roles,id',
         ]);
 
         // Status aktif/nonaktif akun
@@ -128,8 +136,6 @@ class GuruController extends Controller
         // Logika update/insert user jika username/password diisi
         $username = $validated['username'] ?? null;
         $password = $validated['password'] ?? null;
-        // Status aktif: hanya jika username dan password diisi
-        $is_active = ($username && $password) ? 1 : 0;
         $email = $validated['email'] ?? null;
 
         if ($username && $password) {
@@ -142,10 +148,13 @@ class GuruController extends Controller
                 // Update user
                 $user->username = $username;
                 $user->password = bcrypt($password);
-                $user->is_active = 1;
+                $user->is_active = $validated['is_active'];
                 $user->name = $guru->nama;
                 $user->email = $email;
                 $user->jenis_kelamin = $guru->jenis_kelamin;
+                if (! empty($validated['role_id'])) {
+                    $user->role_id = $validated['role_id'];
+                }
                 $user->save();
             } else {
                 // Buat user baru
@@ -156,14 +165,16 @@ class GuruController extends Controller
                     'password' => bcrypt($password),
                     'email' => $email,
                     'jenis_kelamin' => $guru->jenis_kelamin,
-                    'role_id' => $roleGuru ? $roleGuru->id : null,
+                    'role_id' => $validated['role_id'] ?? ($roleGuru ? $roleGuru->id : null),
                     'guru_id' => $guru->id,
-                    'is_active' => 1,
+                    'is_active' => $validated['is_active'],
                 ]);
             }
         } else if ($guru->user) {
-            // Jika username atau password dikosongkan, set user nonaktif
-            $guru->user->is_active = 0;
+            $guru->user->is_active = $validated['is_active'];
+            if (! empty($validated['role_id'])) {
+                $guru->user->role_id = $validated['role_id'];
+            }
             $guru->user->save();
         }
 
@@ -292,35 +303,117 @@ class GuruController extends Controller
         }
     }
 
+    public function generatePengawasAccount(Guru $guru)
+    {
+        if ($guru->user) {
+            return redirect()->route('guru.index')->with('warning', 'Guru ini sudah memiliki akun.');
+        }
+
+        $rolePengawas = Role::where('role_name', 'Pengawas Pembina')->first();
+        if (! $rolePengawas) {
+            return redirect()->route('guru.index')->with('error', 'Role Pengawas Pembina tidak ditemukan.');
+        }
+
+        try {
+            $nip = trim((string) ($guru->nip ?? ''));
+            if ($nip !== '' && ! User::where('username', $nip)->exists()) {
+                $username = $nip;
+                $plainPassword = $nip;
+            } else {
+                [$username, $generatedEmail] = $this->generateSimadisIdentity('pengawas');
+                $plainPassword = $username;
+            }
+
+            $email = trim((string) ($guru->email ?? ''));
+            if ($email === '' || User::where('email', $email)->exists()) {
+                $email = $generatedEmail ?? ($username . '@simadis.sch.id');
+                if (User::where('email', $email)->exists()) {
+                    $email = $this->ensureUniqueEmail($email);
+                }
+            }
+
+            $user = User::create([
+                'name' => $guru->nama,
+                'username' => $username,
+                'password' => Hash::make($plainPassword),
+                'email' => $email,
+                'jenis_kelamin' => $guru->jenis_kelamin,
+                'role_id' => $rolePengawas->id,
+                'guru_id' => $guru->id,
+                'is_active' => 1,
+            ]);
+
+            $user->roles()->syncWithoutDetaching([$rolePengawas->id]);
+
+            if (empty($guru->email) || $guru->email !== $email) {
+                $guru->update(['email' => $email]);
+            }
+
+            return redirect()->route('guru.index')
+                ->with('success', 'Akun Pengawas Pembina berhasil dibuat.')
+                ->with('generated_credentials', [
+                    'nama' => $guru->nama,
+                    'username' => $username,
+                    'password' => $plainPassword,
+                    'email' => $email,
+                ]);
+        } catch (\Throwable $e) {
+            return redirect()->route('guru.index')->with('error', 'Gagal generate akun Pengawas Pembina: ' . $e->getMessage());
+        }
+    }
+
     public function export()
     {
         return Excel::download(new GuruExport, 'data_guru_' . date('Ymd_His') . '.xlsx');
     }
 
-    public function templateDownload()
+    public function templateDownload(Request $request)
     {
-        return Excel::download(new \App\Exports\GuruTemplateExport, 'template_import_guru.xlsx');
+        $mode = $request->query('mode', 'create');
+        $fileName = $mode === 'update' ? 'template_update_guru.xlsx' : 'template_import_guru.xlsx';
+
+        return Excel::download(new \App\Exports\GuruTemplateExport($mode), $fileName);
     }
 
     public function import(Request $request)
     {
         $request->validate([
             'file' => 'required|mimes:xlsx,xls|max:2048',
+            'mode' => 'nullable|in:create,update',
         ]);
 
         try {
-            $import = new GuruImport();
+            $mode = $request->input('mode', 'create');
+            $import = new GuruImport($mode);
             Excel::import($import, $request->file('file'));
 
             $errors = $import->getErrors();
-            
+            $created = $import->getCreatedCount();
+            $updated = $import->getUpdatedCount();
+
             if (count($errors) > 0) {
                 return redirect()->route('guru.index')
-                    ->with('warning', 'Import selesai dengan beberapa error.')
+                    ->with('warning', $mode === 'update'
+                        ? "Proses update selesai. {$updated} diperbarui, dengan " . count($errors) . ' error.'
+                        : "Import selesai. {$created} dibuat, {$updated} diperbarui, dengan " . count($errors) . ' error.')
                     ->with('import_errors', $errors);
             }
 
-            return redirect()->route('guru.index')->with('success', 'Data guru berhasil diimport.');
+            $message = $mode === 'update'
+                ? 'Data guru berhasil diupdate.'
+                : 'Data guru berhasil diimport.';
+
+            if ($mode !== 'update' && $created > 0 && $updated > 0) {
+                $message = "Import selesai. {$created} data baru dibuat, {$updated} data diperbarui.";
+            } elseif ($mode !== 'update' && $updated > 0) {
+                $message = "{$updated} data guru berhasil diperbarui.";
+            } elseif ($mode !== 'update' && $created > 0) {
+                $message = "{$created} data guru berhasil ditambahkan.";
+            } elseif ($mode === 'update' && $updated > 0) {
+                $message = "{$updated} data guru berhasil diperbarui.";
+            }
+
+            return redirect()->route('guru.index')->with('success', $message);
         } catch (\Exception $e) {
             return redirect()->route('guru.index')->with('error', 'Gagal import: ' . $e->getMessage());
         }

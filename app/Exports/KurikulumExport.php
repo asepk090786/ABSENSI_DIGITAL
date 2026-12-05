@@ -10,15 +10,6 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class KurikulumExport implements FromCollection, WithHeadings, WithStyles
 {
-    private ?string $tingkat;
-    private ?string $jurusan;
-
-    public function __construct(?string $tingkat = null, ?string $jurusan = null)
-    {
-        $this->tingkat = $tingkat;
-        $this->jurusan = $jurusan;
-    }
-
     public function collection()
     {
         $query = DB::table('kurikulum_mapel as k')
@@ -33,13 +24,6 @@ class KurikulumExport implements FromCollection, WithHeadings, WithStyles
             ->orderBy('k.tingkat')
             ->orderBy('k.jurusan')
             ->orderBy('m.nama_mapel');
-
-        if ($this->tingkat) {
-            $query->where('k.tingkat', $this->tingkat);
-        }
-        if ($this->jurusan) {
-            $query->where('k.jurusan', $this->jurusan);
-        }
 
         $data = $query->get();
 

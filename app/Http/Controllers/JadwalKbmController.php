@@ -10,20 +10,70 @@ use App\Models\MataPelajaran;
 use App\Models\JamBelajar;
 use App\Models\TahunAjaran;
 use App\Models\Semester;
+use App\Models\Sekolah;
 use App\Models\TugasGuru;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 class JadwalKbmController extends Controller
 {
+    protected function authorizeJadwalKbmManagement()
+    {
+        $user = auth()->user();
+        if ($user && $user->hasAnyRole(['Siswa','Guru','Guru Mapel','Guru Kelas','Wali Kelas','Guru BK','Guru Piket'])) {
+            return redirect()->route('home')->with('error', 'Akses ditolak. Hanya pengelola pusat yang dapat mengatur jadwal.');
+        }
+
+        return null;
+    }
+
+    protected function shouldShowMaintenancePage($user = null): bool
+    {
+        $user = $user ?? auth()->user();
+
+        try {
+            $sekolah = Sekolah::first();
+        } catch (\Throwable $e) {
+            if (! $user) {
+                return false;
+            }
+
+            return ! $user->hasAnyRole(['Admin', 'Kepala Sekolah', 'Wakil Kepala Sekolah']);
+        }
+
+        if (! $sekolah) {
+            if (! $user) {
+                return false;
+            }
+
+            return ! $user->hasAnyRole(['Admin', 'Kepala Sekolah', 'Wakil Kepala Sekolah']);
+        }
+
+        if (! $user) {
+            return ! $sekolah->tampilkan_jadwal;
+        }
+
+        if ($user->hasAnyRole(['Admin', 'Kepala Sekolah', 'Wakil Kepala Sekolah'])) {
+            return false;
+        }
+
+        return ! $sekolah->shouldShowJadwalForUser($user);
+    }
+
     /**
      * Display jadwal KBM index
      */
     public function index()
     {
+        $sekolah = Sekolah::first();
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && ! auth()->user()->hasRole('Siswa') && $this->shouldShowMaintenancePage()) {
+            return view('jadwal_kbm.keseluruhan_maintenance', compact('sekolah'));
+        }
+
         $kelasList = Kelas::with('waliKelas')->orderBy('tingkat_kelas')->orderBy('nama_kelas')->get();
         $guruList = Guru::orderBy('nama')->get();
         $sekolah = \App\Models\Sekolah::first();
-        
+
         return view('jadwal_kbm.index', compact('kelasList', 'guruList', 'sekolah'));
     }
 
@@ -32,6 +82,10 @@ class JadwalKbmController extends Controller
      */
     public function createByKelas($kelasId)
     {
+        if ($redirect = $this->authorizeJadwalKbmManagement()) {
+            return $redirect;
+        }
+
         $kelas = Kelas::with('waliKelas')->findOrFail($kelasId);
         $guruList = Guru::with('user')->orderBy('nama')->get();
         $mataPelajaranList = MataPelajaran::orderBy('nama_mapel')->get();
@@ -93,6 +147,11 @@ class JadwalKbmController extends Controller
      */
     public function printByKelas($kelasId)
     {
+        $sekolah = Sekolah::first();
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && $this->shouldShowMaintenancePage()) {
+            return view('jadwal_kbm.keseluruhan_maintenance', compact('sekolah'));
+        }
+
         $kelas = Kelas::findOrFail($kelasId);
         $sekolah = \App\Models\Sekolah::first();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
@@ -140,6 +199,11 @@ class JadwalKbmController extends Controller
     {
         $paperSize = request()->get('paper_size', 'a4'); // Default A4
         
+        $sekolah = Sekolah::first();
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && $this->shouldShowMaintenancePage()) {
+            return redirect()->back()->with('error', 'Jadwal sedang dinonaktifkan oleh administrator.');
+        }
+
         $kelas = Kelas::findOrFail($kelasId);
         $sekolah = \App\Models\Sekolah::first();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
@@ -236,6 +300,11 @@ class JadwalKbmController extends Controller
     {
         $paperSize = request()->get('paper_size', 'a4');
         
+        $sekolah = Sekolah::first();
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && $this->shouldShowMaintenancePage()) {
+            return redirect()->back()->with('error', 'Jadwal sedang dinonaktifkan oleh administrator.');
+        }
+
         $guru = Guru::findOrFail($guruId);
         $sekolah = \App\Models\Sekolah::first();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
@@ -314,10 +383,16 @@ class JadwalKbmController extends Controller
     public function showByGuru($guruId)
     {
         $guru = Guru::findOrFail($guruId);
+        $sekolah = Sekolah::first();
+
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && $this->shouldShowMaintenancePage()) {
+            return view('jadwal_kbm.show_by_guru_maintenance', compact('guru', 'sekolah'));
+        }
+
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
         
-        $query = JadwalKbm::where('guru_id', $guruId);
+        $query = JadwalKbm::where('guru_id', $guru->id);
         
         if ($tahunAjaranAktif) {
             $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
@@ -344,11 +419,53 @@ class JadwalKbmController extends Controller
     }
 
     /**
+     * Show jadwal per kelas
+     */
+    public function showByKelas($kelasId)
+    {
+        $kelas = Kelas::findOrFail($kelasId);
+        $user = auth()->user();
+
+        if ($user->hasRole('Siswa') && optional($user->siswa)->kelas_id !== $kelas->id) {
+            return redirect()->route('home')->with('error', 'Akses ditolak. Anda hanya dapat melihat jadwal untuk kelas Anda sendiri.');
+        }
+
+        $sekolah = Sekolah::first();
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && ! $user->hasRole('Siswa') && $this->shouldShowMaintenancePage()) {
+            return view('jadwal_kbm.keseluruhan_maintenance', compact('sekolah'));
+        }
+
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+
+        $query = JadwalKbm::where('kelas_id', $kelas->id);
+        if ($tahunAjaranAktif) {
+            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
+        }
+        if ($semesterAktif) {
+            $query->where('semester_id', $semesterAktif->id);
+        }
+
+        $jadwalKelas = $query
+            ->with(['guru', 'mataPelajaran', 'jamBelajar'])
+            ->orderBySchedule()
+            ->get()
+            ->groupBy('hari');
+
+        return view('jadwal_kbm.show_by_kelas', compact('kelas', 'jadwalKelas', 'tahunAjaranAktif', 'semesterAktif', 'sekolah'));
+    }
+
+    /**
      * Show overall schedule (Jadwal Keseluruhan)
      */
     public function showKeseluruhan(Request $request)
     {
         $viewType = $request->get('view', 'full'); // 'full' atau 'compact'
+        $sekolah = Sekolah::first();
+
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && ! auth()->user()->hasRole('Siswa') && $this->shouldShowMaintenancePage()) {
+            return view('jadwal_kbm.keseluruhan_maintenance', compact('sekolah'));
+        }
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
         
@@ -388,11 +505,84 @@ class JadwalKbmController extends Controller
     }
 
     /**
+     * Show schedule for today only (Jadwal Hari Ini)
+     */
+    public function showToday(Request $request)
+    {
+        $viewType = $request->get('view', 'full');
+        $sekolah = Sekolah::first();
+
+        if ($sekolah && ! $sekolah->tampilkan_jadwal && ! auth()->user()->hasRole('Siswa') && $this->shouldShowMaintenancePage()) {
+            return view('jadwal_kbm.keseluruhan_maintenance', compact('sekolah'));
+        }
+
+        $hariIndonesia = [
+            'Monday' => 'Senin',
+            'Tuesday' => 'Selasa',
+            'Wednesday' => 'Rabu',
+            'Thursday' => 'Kamis',
+            'Friday' => 'Jumat',
+            'Saturday' => 'Sabtu',
+            'Sunday' => 'Minggu',
+        ];
+        $hariIni = $hariIndonesia[
+            \Carbon\Carbon::now()->format('l')
+        ] ?? \Carbon\Carbon::now()->format('l');
+
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+
+        $query = JadwalKbm::query();
+
+        if ($tahunAjaranAktif) {
+            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
+        }
+        if ($semesterAktif) {
+            $query->where('semester_id', $semesterAktif->id);
+        }
+
+        $query->where('hari', $hariIni);
+
+        $jadwalKeseluruhan = $query
+            ->with(['kelas', 'guru', 'mataPelajaran', 'jamBelajar'])
+            ->orderBySchedule()
+            ->get()
+            ->groupBy('hari');
+
+        $jamBelajarByHari = JamBelajar::orderByDay()->where('hari', $hariIni)->get()->groupBy('hari');
+
+        $hariList = [$hariIni];
+        $sekolah = \App\Models\Sekolah::first();
+
+        $kegiatanList = \App\Models\Kegiatan::select('kode_kegiatan', 'nama_kegiatan')->get();
+
+        $currentUserGuruId = auth()->user()->guru_id ?? null;
+        $currentUserGuruKode = null;
+        if ($currentUserGuruId) {
+            $guru = \App\Models\Guru::find($currentUserGuruId);
+            $currentUserGuruKode = $guru->kode_guru ?? null;
+        }
+
+        return view('jadwal_kbm.keseluruhan', compact(
+            'jadwalKeseluruhan',
+            'jamBelajarByHari',
+            'hariList',
+            'tahunAjaranAktif',
+            'semesterAktif',
+            'sekolah',
+            'viewType',
+            'kegiatanList',
+            'currentUserGuruId',
+            'currentUserGuruKode'
+        ))->with('todayOnly', true);
+    }
+
+    /**
      * Export jadwal keseluruhan as PDF
      */
     public function exportPdfKeseluruhan(Request $request)
     {
-        $paperSize = $request->get('paper_size', 'a4');
+        $paperSize = 'a4';
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
         
@@ -417,17 +607,19 @@ class JadwalKbmController extends Controller
         $hariList = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
         $sekolah = \App\Models\Sekolah::first();
         
-        // Set paper size dimensions (in mm)
-        $paperSizes = [
-            'a4' => [210, 297],
-            'f4' => [210, 330],
-            'folio' => [210, 330],
-        ];
-        
-        $dimensions = $paperSizes[$paperSize] ?? $paperSizes['a4'];
+        // Set paper size dimensions for A4 portrait (in mm)
+        $dimensions = [210, 297];
         
         // Ambil master kegiatan untuk kode kegiatan non-KBM
         $kegiatanList = \App\Models\Kegiatan::select('kode_kegiatan', 'nama_kegiatan')->get();
+        
+        // Get current user guru id for highlighting
+        $currentUserGuruId = auth()->user()->guru_id ?? null;
+        $currentUserGuruKode = null;
+        if ($currentUserGuruId) {
+            $guru = \App\Models\Guru::find($currentUserGuruId);
+            $currentUserGuruKode = $guru->kode_guru ?? null;
+        }
 
         $pdf = \Pdf::loadView('jadwal_kbm.pdf-keseluruhan', compact(
             'jadwalKeseluruhan',
@@ -437,15 +629,17 @@ class JadwalKbmController extends Controller
             'semesterAktif',
             'sekolah',
             'paperSize',
-            'kegiatanList'
+            'kegiatanList',
+            'currentUserGuruId',
+            'currentUserGuruKode'
         ));
         
-        // Set paper size
+        // Set paper size to A4 portrait and reduce margins
         $pdf->setPaper($dimensions[0], $dimensions[1], 'mm');
-        $pdf->setOption('margin-top', 5);
-        $pdf->setOption('margin-right', 5);
-        $pdf->setOption('margin-bottom', 5);
-        $pdf->setOption('margin-left', 5);
+        $pdf->setOption('margin-top', 4);
+        $pdf->setOption('margin-right', 4);
+        $pdf->setOption('margin-bottom', 4);
+        $pdf->setOption('margin-left', 4);
         
         return $pdf->download('Jadwal_Keseluruhan_KBM_' . date('Y-m-d') . '.pdf');
     }
@@ -489,6 +683,14 @@ class JadwalKbmController extends Controller
         
         $paperSizeOption = $paperSizes[$paperSize] ?? 'a4';
         
+        // Get current user guru id for highlighting
+        $currentUserGuruId = auth()->user()->guru_id ?? null;
+        $currentUserGuruKode = null;
+        if ($currentUserGuruId) {
+            $guru = \App\Models\Guru::find($currentUserGuruId);
+            $currentUserGuruKode = $guru->kode_guru ?? null;
+        }
+        
         $pdf = \Pdf::loadView('jadwal_kbm.pdf-keseluruhan-mapel', compact(
             'jadwalKeseluruhan',
             'jamBelajarByHari',
@@ -496,7 +698,9 @@ class JadwalKbmController extends Controller
             'tahunAjaranAktif',
             'semesterAktif',
             'sekolah',
-            'paperSize'
+            'paperSize',
+            'currentUserGuruId',
+            'currentUserGuruKode'
         ));
         
         $pdf->setPaper($paperSizeOption, 'landscape');
@@ -509,15 +713,43 @@ class JadwalKbmController extends Controller
     }
     public function store(Request $request)
     {
+        if ($redirect = $this->authorizeJadwalKbmManagement()) {
+            return $redirect;
+        }
+
         $validated = $request->validate([
             'kelas_id' => 'required|exists:kelas,id',
             'jadwal' => 'required|array',
+        ]);
+
+        $jadwalItems = collect($request->input('jadwal', []))->filter(function ($item) {
+            return isset($item['hari'], $item['jam_ke'], $item['jam_belajar_id'])
+                && (!empty($item['guru_id']) || !empty($item['mata_pelajaran_id']));
+        })->map(function ($item) {
+            return [
+                'guru_id' => $item['guru_id'] ?? null,
+                'mata_pelajaran_id' => $item['mata_pelajaran_id'] ?? null,
+                'jam_belajar_id' => $item['jam_belajar_id'] ?? null,
+                'hari' => $item['hari'] ?? null,
+                'jam_ke' => $item['jam_ke'] ?? null,
+            ];
+        })->values()->all();
+
+        if (empty($jadwalItems)) {
+            return redirect()->back()->withInput()->with('error', 'Silakan isi minimal satu jadwal KBM sebelum menyimpan.');
+        }
+
+        $validator = Validator::make(['jadwal' => $jadwalItems], [
             'jadwal.*.guru_id' => 'required|exists:guru,id',
             'jadwal.*.mata_pelajaran_id' => 'required|exists:mata_pelajaran,id',
             'jadwal.*.jam_belajar_id' => 'required|exists:jam_belajar,id',
             'jadwal.*.hari' => 'required|string',
             'jadwal.*.jam_ke' => 'required|integer',
         ]);
+
+        if ($validator->fails()) {
+            return redirect()->back()->withErrors($validator)->withInput();
+        }
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
@@ -529,7 +761,7 @@ class JadwalKbmController extends Controller
         try {
             // Validate tugas guru for each entry
             $warnings = [];
-            foreach ($validated['jadwal'] as $index => $item) {
+            foreach ($jadwalItems as $index => $item) {
                 $hasTugas = TugasGuru::where('guru_id', $item['guru_id'])
                     ->where('mata_pelajaran_id', $item['mata_pelajaran_id'])
                     ->where('tingkat_kelas', $kelas->tingkat_kelas)
@@ -549,12 +781,12 @@ class JadwalKbmController extends Controller
             
             // Delete existing jadwal for this kelas in this semester
             JadwalKbm::where('kelas_id', $validated['kelas_id'])
-                ->where('tahun_ajaran_id', $tahunAjaranAktif?->id)
-                ->where('semester_id', $semesterAktif?->id)
+                ->where('tahun_ajaran_id', optional($tahunAjaranAktif)->id)
+                ->where('semester_id', optional($semesterAktif)->id)
                 ->delete();
 
             // Insert new jadwal
-            foreach ($validated['jadwal'] as $item) {
+            foreach ($jadwalItems as $item) {
                 JadwalKbm::create([
                     'kelas_id' => $validated['kelas_id'],
                     'guru_id' => $item['guru_id'],
@@ -562,13 +794,13 @@ class JadwalKbmController extends Controller
                     'jam_belajar_id' => $item['jam_belajar_id'],
                     'hari' => $item['hari'],
                     'jam_ke' => $item['jam_ke'],
-                    'tahun_ajaran_id' => $tahunAjaranAktif?->id,
-                    'semester_id' => $semesterAktif?->id,
+                    'tahun_ajaran_id' => optional($tahunAjaranAktif)->id,
+                    'semester_id' => optional($semesterAktif)->id,
                 ]);
             }
             
             // Auto-generate/update Tugas Guru from jadwal
-            $uniqueAssignments = collect($validated['jadwal'])
+            $uniqueAssignments = collect($jadwalItems)
                 ->unique(function ($item) {
                     return $item['guru_id'] . '-' . $item['mata_pelajaran_id'];
                 });
@@ -609,6 +841,10 @@ class JadwalKbmController extends Controller
      */
     public function update(Request $request, $id)
     {
+        if ($redirect = $this->authorizeJadwalKbmManagement()) {
+            return $redirect;
+        }
+
         $validated = $request->validate([
             'guru_id' => 'required|exists:guru,id',
             'mata_pelajaran_id' => 'required|exists:mata_pelajaran,id',
@@ -649,6 +885,10 @@ class JadwalKbmController extends Controller
      */
     public function destroy($id)
     {
+        if ($redirect = $this->authorizeJadwalKbmManagement()) {
+            return $redirect;
+        }
+
         $jadwal = JadwalKbm::findOrFail($id);
         $jadwal->delete();
 
@@ -661,12 +901,16 @@ class JadwalKbmController extends Controller
     public function getJadwalByKelas($kelasId)
     {
         try {
+            $sekolah = Sekolah::first();
+            if ($sekolah && ! $sekolah->tampilkan_jadwal && ! auth()->user()->hasRole('Siswa') && $this->shouldShowMaintenancePage()) {
+                return response()->json(['error' => 'Jadwal sedang dinonaktifkan oleh administrator.'], 403);
+            }
             $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
             $semesterAktif = Semester::where('is_active', true)->first();
             
             $jadwal = JadwalKbm::where('kelas_id', $kelasId)
-                ->where('tahun_ajaran_id', $tahunAjaranAktif?->id)
-                ->where('semester_id', $semesterAktif?->id)
+                ->where('tahun_ajaran_id', optional($tahunAjaranAktif)->id)
+                ->where('semester_id', optional($semesterAktif)->id)
                 ->with(['guru', 'mataPelajaran', 'jamBelajar'])
                 ->orderBySchedule()
                 ->get();
@@ -707,8 +951,8 @@ class JadwalKbmController extends Controller
         $konflik = JadwalKbm::where('guru_id', $request->guru_id)
             ->where('hari', $request->hari)
             ->where('jam_ke', $request->jam_ke)
-            ->where('tahun_ajaran_id', $tahunAjaranAktif?->id)
-            ->where('semester_id', $semesterAktif?->id)
+            ->where('tahun_ajaran_id', optional($tahunAjaranAktif)->id)
+            ->where('semester_id', optional($semesterAktif)->id)
             ->when($request->kelas_id, function($query, $kelasId) {
                 return $query->where('kelas_id', '!=', $kelasId);
             })
@@ -726,6 +970,10 @@ class JadwalKbmController extends Controller
      */
     public function destroyAll()
     {
+        if ($redirect = $this->authorizeJadwalKbmManagement()) {
+            return $redirect;
+        }
+
         try {
             DB::statement('SET FOREIGN_KEY_CHECKS=0');
             DB::table('jadwal_kbm')->truncate();
@@ -744,6 +992,10 @@ class JadwalKbmController extends Controller
      */
     public function updateHeader(Request $request)
     {
+        if ($redirect = $this->authorizeJadwalKbmManagement()) {
+            return $redirect;
+        }
+
         $validated = $request->validate([
             'nama_sekolah' => 'required|string|max:255',
             'alamat_jalan' => 'nullable|string|max:255',
