@@ -31,4 +31,24 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'collabora' => [
+        'url' => env('COLLABORA_URL', 'https://collabora.sman1-pontang.sch.id'),
+        'wopi_host' => env('COLLABORA_WOPI_HOST', env('APP_URL')),
+    ],
+
+    'erapor' => [
+        'sso_url' => env('ERAPOR_SSO_URL'),
+        'sso_secret' => env('SIMADIS_SSO_SECRET'),
+    ],
+
+    'cbt_sso' => [
+        'start_url' => env('CBT_SSO_START_URL'),
+        'callback_url' => env('CBT_SSO_CALLBACK_URL'),
+    ],
+
+    'cbt_assessment_feed' => [
+        'url' => env('CBT_ASSESSMENT_FEED_URL'),
+        'api_key' => env('CBT_ASSESSMENT_FEED_API_KEY'),
+    ],
+
 ];

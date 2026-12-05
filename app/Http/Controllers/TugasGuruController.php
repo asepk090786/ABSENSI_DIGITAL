@@ -11,6 +11,8 @@ use App\Models\Kelas;
 use App\Models\JadwalKbm;
 use App\Models\TahunAjaran;
 use App\Models\Semester;
+use App\Models\Sekolah;
+use App\Models\KepalaSekolah;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\ArrayExport;
 use PDF;
@@ -329,7 +331,9 @@ class TugasGuruController extends Controller
             ->get();
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $tahunAjaranAktif
+            ? Semester::where('tahun_ajaran_id', $tahunAjaranAktif->id)->where('is_active', true)->first()
+            : null;
 
         $jadwalKelasList = JadwalKbm::select('kelas_id');
         if ($tahunAjaranAktif) $jadwalKelasList->where('tahun_ajaran_id', $tahunAjaranAktif->id);
@@ -344,7 +348,13 @@ class TugasGuruController extends Controller
 
         $jadwalKbmJumlah = $this->buildJadwalKbmJumlah($guruBebanKerja, $tahunAjaranAktif, $semesterAktif);
 
-        $pdf = PDF::loadView('tugas_guru.pdf_beban_kerja', compact('guruBebanKerja','kelasList','jadwalKbmJumlah'));
+        $profilSekolah = Sekolah::first();
+        $kepalaSekolah = KepalaSekolah::where('status', 'Aktif')
+            ->orderByDesc('tanggal_mulai_jabatan')
+            ->orderByDesc('id')
+            ->first();
+
+        $pdf = PDF::loadView('tugas_guru.pdf_beban_kerja', compact('guruBebanKerja','kelasList','jadwalKbmJumlah', 'profilSekolah', 'kepalaSekolah', 'semesterAktif'))->setPaper('legal', 'landscape');
         return $pdf->download('beban_kerja_guru.pdf');
     }
 
@@ -353,30 +363,10 @@ class TugasGuruController extends Controller
      */
     public function printBebanKerja()
     {
-        $guruBebanKerja = Guru::with(['user', 'tugasGuru.kelas', 'tugasGuru.mataPelajaran'])
-            ->whereHas('tugasGuru', function($query) {
-                $query->where('is_active', true);
-            })
-            ->orderBy('nama')
-            ->get();
+        $response = $this->exportBebanKerjaPdf();
+        $response->headers->set('Content-Disposition', 'inline; filename="beban_kerja_guru.pdf"');
 
-        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
-
-        $jadwalKelasList = JadwalKbm::select('kelas_id');
-        if ($tahunAjaranAktif) $jadwalKelasList->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        if ($semesterAktif) $jadwalKelasList->where('semester_id', $semesterAktif->id);
-        $jadwalKelasIds = $jadwalKelasList->distinct()->pluck('kelas_id')->filter()->toArray();
-
-        if (!empty($jadwalKelasIds)) {
-            $kelasList = Kelas::whereIn('id', $jadwalKelasIds)->orderBy('tingkat_kelas')->orderBy('nama_kelas')->get();
-        } else {
-            $kelasList = Kelas::orderBy('tingkat_kelas')->orderBy('nama_kelas')->get();
-        }
-
-        $jadwalKbmJumlah = $this->buildJadwalKbmJumlah($guruBebanKerja, $tahunAjaranAktif, $semesterAktif);
-
-        return view('tugas_guru.print_beban_kerja', compact('guruBebanKerja','kelasList','jadwalKbmJumlah'));
+        return $response;
     }
 
     /**

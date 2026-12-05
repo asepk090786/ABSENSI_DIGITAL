@@ -79,7 +79,7 @@
                     </div>
 
                     <div class="col-md-3 d-flex gap-2 justify-content-end">
-                        <a class="btn btn-sm btn-success btn-modern" href="{{ route('kurikulum.export', ['tingkat' => $selectedTingkat, 'jurusan' => $selectedJurusan]) }}">
+                        <a class="btn btn-sm btn-success btn-modern" href="{{ route('kurikulum.export') }}">
                             <i class="ti ti-download me-1"></i>Export
                         </a>
                         <form method="POST" action="{{ route('kurikulum.import') }}" enctype="multipart/form-data" class="d-flex gap-1">

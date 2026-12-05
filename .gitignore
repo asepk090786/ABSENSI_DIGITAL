@@ -29,6 +29,9 @@
 /storage/app/settings.json
 /storage/app/public/logos/
 /storage/app/public/user_photos/
+/storage/app/public/certificates/
+/storage/app/public/certificate_templates/
+/storage/app/test_output.jpg
 
 # Keep folder structure
 !/storage/app/public/.gitignore
@@ -66,3 +69,12 @@ Thumbs.db
 /assign_guru_piket.php
 /public/.user.ini
 /resources/views/layouts/backup/
+/public/uploads/
+/public/storage_backup/
+/storage/app/public/pengembangan/
+/storage/app/public/sk_tugas/
+
+# Non-production artifacts left in repo root or public
+/public/Penilaian_Sistem_Absensi.doc
+/template/absene1.sql
+/storage/app/rencana_pembelajaran/docx/
