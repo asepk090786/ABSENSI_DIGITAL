@@ -14,9 +14,12 @@ class AgendaKelas extends Model
         'kelas_id',
         'guru_id',
         'jenis_kegiatan',
+        'dikunci_absensi_guru',
         'jam_belajar_id',
         'tanggal',
         'kegiatan',
+        'platform_pembelajaran_daring',
+        'link_pembelajaran_daring',
         'nama_kegiatan',
         'tujuan_pembelajaran',
         'strategi_pembelajaran',
@@ -30,6 +33,7 @@ class AgendaKelas extends Model
 
     protected $casts = [
         'tanggal' => 'date',
+        'dikunci_absensi_guru' => 'boolean',
     ];
 
     public function kelas()

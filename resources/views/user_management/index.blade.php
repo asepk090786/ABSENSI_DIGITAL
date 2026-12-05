@@ -61,7 +61,7 @@
 
                 @php
                     // Define role groups
-                    $staffRoles = ['Admin', 'Kepala Sekolah', 'Guru Kelas', 'Wali Kelas', 'Guru Mapel', 'Guru BK', 'Guru Piket', 'Petugas Keamanan', 'Wakil Kepala Sekolah', 'Pembina'];
+                    $staffRoles = ['Admin', 'Kepala Sekolah', 'Guru Kelas', 'Wali Kelas', 'Guru Mapel', 'Guru BK', 'Guru Piket', 'Petugas Keamanan', 'Wakil Kepala Sekolah', 'Pembina', 'Tenaga Pendidikan', 'Kepala Tata Usaha'];
 
                     $isAdminFilter = !empty($roleFilter) && strtolower($roleFilter) === 'admin';
 

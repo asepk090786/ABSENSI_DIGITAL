@@ -2,10 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AbsensiGuru;
 use App\Models\AgendaKelas;
 use App\Models\AgendaGuru;
 use App\Models\Kelas;
+use App\Models\LaporanGuruTidakHadir;
+use App\Services\AgendaAbsensiGuruService;
 use App\Services\AgendaKelasStorageService;
+use App\Services\SettingsManager;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -13,6 +17,8 @@ use Illuminate\Support\Facades\DB;
 
 class AgendaKelasController extends Controller
 {
+    private const PESAN_AGENDA_TERKUNCI = 'Agenda pada jam ini dikunci karena guru dilaporkan tidak masuk dan sedang ditindaklanjuti. Agenda hanya dapat diisi oleh Admin.';
+
     private AgendaKelasStorageService $agendaKelasStorageService;
 
     public function __construct(AgendaKelasStorageService $agendaKelasStorageService)
@@ -29,7 +35,9 @@ class AgendaKelasController extends Controller
             $kelasQuickAccess = collect();
             $guruQuickAccess = collect();
             $selectedGuru = null;
-            return view('agenda_kelas.index', compact('items', 'kelasQuickAccess', 'guruQuickAccess', 'selectedGuru'))
+            $filterGuruId = null;
+            $filterJenisKegiatan = null;
+            return view('agenda_kelas.index', compact('items', 'kelasQuickAccess', 'guruQuickAccess', 'selectedGuru', 'filterGuruId', 'filterJenisKegiatan'))
                 ->withErrors('Tahun ajaran atau semester belum di-set aktif.');
         }
 
@@ -121,6 +129,7 @@ class AgendaKelasController extends Controller
     {
         $user = auth()->user();
         $isSiswaOfficer = $user->hasRole('Siswa') && $user->hasClassPosition();
+        $isAdmin = $user->hasRole('Admin');
 
         if ($user->hasRole('Siswa') && ! $user->hasClassPosition()) {
             return redirect()->route('home')->with('error', 'Akses ditolak. Hanya siswa dengan jabatan kelas yang dapat membuat agenda kelas.');
@@ -399,6 +408,20 @@ class AgendaKelasController extends Controller
                 ->all();
         }
 
+        $absensiGuruTerkunci = null;
+        $absensiGuruId = $selectedGuruId ?: ($guru->id ?? null);
+        if (! $isAdmin && ! $isSiswaOfficer && $absensiGuruId) {
+            $absensiHariIni = AbsensiGuru::where('guru_id', $absensiGuruId)
+                ->whereDate('tanggal', $selectedDate)
+                ->whereIn('status', array_keys(AgendaAbsensiGuruService::STATUS_AGENDA_LABEL))
+                ->first();
+
+            if ($absensiHariIni) {
+                app(AgendaAbsensiGuruService::class)->sinkron($absensiHariIni);
+                $absensiGuruTerkunci = AgendaAbsensiGuruService::STATUS_AGENDA_LABEL[$absensiHariIni->status];
+            }
+        }
+
         // Get daftar kegiatan dari database untuk dropdown
         $kegiatanList = DB::table('kegiatan')->orderBy('nama_kegiatan')->get();
 
@@ -417,6 +440,7 @@ class AgendaKelasController extends Controller
             'initialJamOptions',
             'kegiatanList',
             'existingTeacherAgenda',
+            'absensiGuruTerkunci',
             'allowStudentInput',
             'isSiswaOfficer'
         ));
@@ -426,9 +450,10 @@ class AgendaKelasController extends Controller
     {
         $user = auth()->user();
         $isSiswaOfficer = $user->hasRole('Siswa') && $user->hasClassPosition();
+        $isAdmin = $user->hasRole('Admin');
         $guru = $user->guru;
 
-        if (! $guru && ! $isSiswaOfficer) {
+        if (! $guru && ! $isSiswaOfficer && ! $isAdmin) {
             return back()->with('error', 'Anda tidak terdaftar sebagai guru.');
         }
 
@@ -447,6 +472,8 @@ class AgendaKelasController extends Controller
                 'jam_belajar_id' => 'nullable|integer',
                 'tanggal' => 'nullable|date',
                 'kegiatan' => 'nullable|string',
+                'platform_pembelajaran_daring' => 'nullable|in:Zoom,Google Meet,Lainnya',
+                'link_pembelajaran_daring' => 'nullable|url|max:2048',
                 'nama_kegiatan' => 'nullable|string|max:255',
                 'tujuan_pembelajaran' => 'nullable|string',
                 'strategi_pembelajaran' => 'nullable|string',
@@ -471,6 +498,8 @@ class AgendaKelasController extends Controller
                 'jam_belajar_id' => 'nullable|integer',
                 'tanggal' => 'required|date',
                 'kegiatan' => 'nullable|string',
+                'platform_pembelajaran_daring' => 'nullable|in:Zoom,Google Meet,Lainnya',
+                'link_pembelajaran_daring' => 'nullable|url|max:2048',
                 'nama_kegiatan' => 'nullable|string|max:255',
                 'tujuan_pembelajaran' => 'nullable|string',
                 'strategi_pembelajaran' => 'nullable|string',
@@ -553,7 +582,7 @@ class AgendaKelasController extends Controller
         $applyToAllJam = $data['apply_to_all_jam'] ?? false;
         unset($data['apply_to_all_jam']);
 
-        if ($data['jenis_kegiatan'] === 'kbm' && ! $isSiswaOfficer) {
+        if ($data['jenis_kegiatan'] === 'kbm' && ! $isSiswaOfficer && ! $isAdmin) {
             $hasSchedule = DB::table('jadwal_kbm')
                 ->where('guru_id', $guru->id)
                 ->where('kelas_id', $data['kelas_id'])
@@ -568,12 +597,22 @@ class AgendaKelasController extends Controller
             }
         }
 
-        if (! $isSiswaOfficer && $data['guru_id'] != $guru->id) {
+        if (! $isSiswaOfficer && ! $isAdmin && $data['guru_id'] != $guru->id) {
             return back()->withErrors('Guru yang dipilih tidak sesuai.');
         }
 
         $data['tahun_ajaran_id'] = $tahun->id;
         $data['semester_id'] = $semester->id;
+
+        $agendaTerkunciUntukUser = $data['jenis_kegiatan'] === 'kbm' && ! $isSiswaOfficer && ! $isAdmin;
+
+        if ($agendaTerkunciUntukUser && ! $applyToAllJam && $this->isAgendaTerkunci($data)) {
+            return back()->withInput()->withErrors(self::PESAN_AGENDA_TERKUNCI);
+        }
+
+        if (! $isAdmin && ! $applyToAllJam && $this->isAgendaDikunciAbsensiGuru($data)) {
+            return back()->withInput()->withErrors(self::PESAN_AGENDA_TERKUNCI);
+        }
 
         if ($agendaId && ! $applyToAllJam && $this->hasDuplicateAgendaKelas($data, $agendaId)) {
             return back()->withInput()->withErrors('Agenda kelas untuk guru, kelas, jam, tanggal, dan semester yang sama sudah ada.');
@@ -600,6 +639,11 @@ class AgendaKelasController extends Controller
             foreach ($allJamForKelas as $jamId) {
                 $agendaData = $data;
                 $agendaData['jam_belajar_id'] = $jamId;
+
+                if (($agendaTerkunciUntukUser && $this->isAgendaTerkunci($agendaData))
+                    || (! $isAdmin && $this->isAgendaDikunciAbsensiGuru($agendaData))) {
+                    continue;
+                }
 
                 // Cek apakah sudah ada agenda untuk jam ini pada tanggal yang sama
                 $existingAgenda = AgendaKelas::where('kelas_id', $data['kelas_id'])
@@ -685,6 +729,28 @@ class AgendaKelasController extends Controller
         return view('agenda_kelas.show', compact('agenda', 'kelas', 'jamBelajar', 'guru'));
     }
 
+    public function updatePembelajaranDaring(Request $request, AgendaKelas $agenda)
+    {
+        $user = $request->user();
+        $isAdmin = $user->hasRole('Admin');
+        $isAgendaGuru = $user->guru && (int) $agenda->guru_id === (int) $user->guru->id;
+        $isSiswaKelas = $user->hasRole('Siswa')
+            && $user->siswa
+            && (int) $agenda->kelas_id === (int) $user->siswa->kelas_id;
+
+        abort_unless($isAdmin || $isAgendaGuru || $isSiswaKelas, 403);
+
+        $data = $request->validate([
+            'platform_pembelajaran_daring' => 'nullable|in:Zoom,Google Meet,Lainnya',
+            'link_pembelajaran_daring' => 'nullable|url|max:2048',
+        ]);
+
+        $agenda->update($data);
+
+        return redirect()->route('agenda_kelas.show', $agenda->id)
+            ->with('success', 'Link pembelajaran daring berhasil diperbarui.');
+    }
+
     public function edit($id)
     {
         $agenda = AgendaKelas::findOrFail($id);
@@ -698,6 +764,10 @@ class AgendaKelasController extends Controller
         if (! $this->canManageAgenda($agenda, $user)) {
             return redirect()->route('agenda_kelas.index')
                 ->with('error', 'Anda tidak memiliki akses untuk mengedit agenda ini.');
+        }
+
+        if ($user->hasRole('Admin')) {
+            return redirect()->route('agenda_kelas.show', $agenda->id);
         }
 
         if ($isSiswaOfficer) {
@@ -951,6 +1021,8 @@ class AgendaKelasController extends Controller
             'jam_belajar_id' => 'required|integer',
             'tanggal' => 'required|date',
             'kegiatan' => 'nullable|string',
+            'platform_pembelajaran_daring' => 'nullable|in:Zoom,Google Meet,Lainnya',
+            'link_pembelajaran_daring' => 'nullable|url|max:2048',
             'tujuan_pembelajaran' => 'nullable|string',
             'strategi_pembelajaran' => 'nullable|string',
             'media_pembelajaran' => 'nullable|string',
@@ -967,7 +1039,7 @@ class AgendaKelasController extends Controller
         }
 
         $guru = $user->guru;
-        if (! $isSiswaOfficer) {
+        if (! $isSiswaOfficer && ! $user->hasRole('Admin')) {
             if (! $guru) {
                 return back()->with('error', 'Aksi ini hanya dapat dilakukan oleh akun guru.');
             }
@@ -1010,6 +1082,11 @@ class AgendaKelasController extends Controller
             return back()->withInput()->withErrors('Agenda kelas untuk guru, kelas, jam, tanggal, dan semester yang sama sudah ada.');
         }
 
+        if (! $isSiswaOfficer && ! $user->hasRole('Admin')
+            && ($this->isAgendaTerkunci($data) || $this->isAgendaTerkunci($agenda->only(['guru_id', 'kelas_id', 'jam_belajar_id', 'tanggal'])))) {
+            return back()->withInput()->withErrors(self::PESAN_AGENDA_TERKUNCI);
+        }
+
         $agenda->update($data);
         $this->agendaKelasStorageService->syncAgendaGuru($agenda);
 
@@ -1034,10 +1111,46 @@ class AgendaKelasController extends Controller
             return back()->with('error', 'Anda tidak memiliki akses untuk menghapus agenda ini.');
         }
 
+        if ($agenda->dikunci_absensi_guru && ! $user->hasRole('Admin')) {
+            return back()->with('error', 'Agenda ini terkunci karena absensi guru (sakit/izin/dinas luar) dan hanya dapat diubah Admin.');
+        }
+
         $this->agendaKelasStorageService->cleanupAgendaGuru($agenda);
         $agenda->delete();
 
         return redirect()->route('agenda_kelas.index')->with('success', 'Agenda kelas berhasil dihapus');
+    }
+
+    private function isAgendaDikunciAbsensiGuru(array $data): bool
+    {
+        if (empty($data['guru_id']) || empty($data['kelas_id']) || empty($data['jam_belajar_id']) || empty($data['tanggal'])) {
+            return false;
+        }
+
+        return AgendaKelas::where('guru_id', $data['guru_id'])
+            ->where('kelas_id', $data['kelas_id'])
+            ->where('jam_belajar_id', $data['jam_belajar_id'])
+            ->whereDate('tanggal', $data['tanggal'])
+            ->where('dikunci_absensi_guru', true)
+            ->exists();
+    }
+
+    private function isAgendaTerkunci(array $data): bool
+    {
+        if (empty($data['guru_id']) || empty($data['kelas_id']) || empty($data['jam_belajar_id']) || empty($data['tanggal'])) {
+            return false;
+        }
+
+        if ($this->isAgendaDikunciAbsensiGuru($data)) {
+            return true;
+        }
+
+        return LaporanGuruTidakHadir::agendaTerkunci(
+            (int) $data['guru_id'],
+            (int) $data['kelas_id'],
+            $data['tanggal'],
+            (int) $data['jam_belajar_id']
+        );
     }
 
     private function hasDuplicateAgendaKelas(array $data, int $excludeAgendaId = null): bool
@@ -1058,6 +1171,10 @@ class AgendaKelasController extends Controller
 
     private function canManageAgenda(AgendaKelas $agenda, $user): bool
     {
+        if ($user->hasRole('Admin')) {
+            return true;
+        }
+
         if ($user->hasRole('Siswa') && $user->hasClassPosition()) {
             $siswa = $user->siswa;
             return $siswa && ! empty($siswa->kelas_id) && (int) $agenda->kelas_id === (int) $siswa->kelas_id;
@@ -1070,13 +1187,27 @@ class AgendaKelasController extends Controller
         return false;
     }
 
-    private function canEditPastAgenda($user): bool
+    protected function canEditPastAgenda($user): bool
     {
-        return $user && (
-            $user->hasAnyRole(['Admin', 'Kepala Sekolah']) ||
-            $user->hasRole('Wali Kelas') ||
-            $user->hasRole('Guru BK')
-        );
+        if (! $user) {
+            return false;
+        }
+
+        if ($user->hasAnyRole(['Admin', 'Kepala Sekolah']) || $user->hasRole('Wali Kelas') || $user->hasRole('Guru BK')) {
+            return true;
+        }
+
+        if ($user->hasRole('Guru') || $user->hasRole('Guru Mapel') || $user->hasRole('Guru Kelas')) {
+            $settings = new SettingsManager();
+            return (bool) $settings->get('agenda.allow_edit_past_for_guru', false);
+        }
+
+        if ($user->hasRole('Siswa') && $user->hasClassPosition()) {
+            $settings = new SettingsManager();
+            return (bool) $settings->get('agenda.allow_edit_past_for_siswa_officer', false);
+        }
+
+        return false;
     }
 
     private function isPastDate($date): bool

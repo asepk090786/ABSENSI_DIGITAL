@@ -99,7 +99,11 @@ class GuruController extends Controller
 
     public function edit(Guru $guru)
     {
-        return view('guru.edit', compact('guru'));
+        $roles = Role::whereIn('role_name', ['Guru', 'Guru Mapel', 'Guru Kelas', 'Pengawas Pembina'])
+            ->orderBy('role_name')
+            ->get();
+
+        return view('guru.edit', compact('guru', 'roles'));
     }
 
     public function update(Request $request, Guru $guru)
@@ -116,6 +120,7 @@ class GuruController extends Controller
             'tanggal_lahir' => 'nullable|date',
             'jenis_kelamin' => 'nullable|in:L,P',
             'email' => 'required|email|max:150|unique:guru,email,' . $guru->id,
+            'role_id' => 'nullable|exists:roles,id',
         ]);
 
         // Status aktif/nonaktif akun
@@ -131,8 +136,6 @@ class GuruController extends Controller
         // Logika update/insert user jika username/password diisi
         $username = $validated['username'] ?? null;
         $password = $validated['password'] ?? null;
-        // Status aktif: hanya jika username dan password diisi
-        $is_active = ($username && $password) ? 1 : 0;
         $email = $validated['email'] ?? null;
 
         if ($username && $password) {
@@ -145,10 +148,13 @@ class GuruController extends Controller
                 // Update user
                 $user->username = $username;
                 $user->password = bcrypt($password);
-                $user->is_active = 1;
+                $user->is_active = $validated['is_active'];
                 $user->name = $guru->nama;
                 $user->email = $email;
                 $user->jenis_kelamin = $guru->jenis_kelamin;
+                if (! empty($validated['role_id'])) {
+                    $user->role_id = $validated['role_id'];
+                }
                 $user->save();
             } else {
                 // Buat user baru
@@ -159,14 +165,16 @@ class GuruController extends Controller
                     'password' => bcrypt($password),
                     'email' => $email,
                     'jenis_kelamin' => $guru->jenis_kelamin,
-                    'role_id' => $roleGuru ? $roleGuru->id : null,
+                    'role_id' => $validated['role_id'] ?? ($roleGuru ? $roleGuru->id : null),
                     'guru_id' => $guru->id,
-                    'is_active' => 1,
+                    'is_active' => $validated['is_active'],
                 ]);
             }
         } else if ($guru->user) {
-            // Jika username atau password dikosongkan, set user nonaktif
-            $guru->user->is_active = 0;
+            $guru->user->is_active = $validated['is_active'];
+            if (! empty($validated['role_id'])) {
+                $guru->user->role_id = $validated['role_id'];
+            }
             $guru->user->save();
         }
 
@@ -292,6 +300,65 @@ class GuruController extends Controller
                 ]);
         } catch (\Throwable $e) {
             return redirect()->route('guru.index')->with('error', 'Gagal generate akun: ' . $e->getMessage());
+        }
+    }
+
+    public function generatePengawasAccount(Guru $guru)
+    {
+        if ($guru->user) {
+            return redirect()->route('guru.index')->with('warning', 'Guru ini sudah memiliki akun.');
+        }
+
+        $rolePengawas = Role::where('role_name', 'Pengawas Pembina')->first();
+        if (! $rolePengawas) {
+            return redirect()->route('guru.index')->with('error', 'Role Pengawas Pembina tidak ditemukan.');
+        }
+
+        try {
+            $nip = trim((string) ($guru->nip ?? ''));
+            if ($nip !== '' && ! User::where('username', $nip)->exists()) {
+                $username = $nip;
+                $plainPassword = $nip;
+            } else {
+                [$username, $generatedEmail] = $this->generateSimadisIdentity('pengawas');
+                $plainPassword = $username;
+            }
+
+            $email = trim((string) ($guru->email ?? ''));
+            if ($email === '' || User::where('email', $email)->exists()) {
+                $email = $generatedEmail ?? ($username . '@simadis.sch.id');
+                if (User::where('email', $email)->exists()) {
+                    $email = $this->ensureUniqueEmail($email);
+                }
+            }
+
+            $user = User::create([
+                'name' => $guru->nama,
+                'username' => $username,
+                'password' => Hash::make($plainPassword),
+                'email' => $email,
+                'jenis_kelamin' => $guru->jenis_kelamin,
+                'role_id' => $rolePengawas->id,
+                'guru_id' => $guru->id,
+                'is_active' => 1,
+            ]);
+
+            $user->roles()->syncWithoutDetaching([$rolePengawas->id]);
+
+            if (empty($guru->email) || $guru->email !== $email) {
+                $guru->update(['email' => $email]);
+            }
+
+            return redirect()->route('guru.index')
+                ->with('success', 'Akun Pengawas Pembina berhasil dibuat.')
+                ->with('generated_credentials', [
+                    'nama' => $guru->nama,
+                    'username' => $username,
+                    'password' => $plainPassword,
+                    'email' => $email,
+                ]);
+        } catch (\Throwable $e) {
+            return redirect()->route('guru.index')->with('error', 'Gagal generate akun Pengawas Pembina: ' . $e->getMessage());
         }
     }
 

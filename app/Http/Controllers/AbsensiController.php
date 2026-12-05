@@ -13,6 +13,7 @@ use App\Models\JamBelajar;
 use App\Models\Siswa;
 use App\Models\AbsensiSiswa;
 use App\Models\AbsensiGuru;
+use App\Models\IzinKegiatan;
 use App\Models\TahunAjaran;
 use App\Models\Semester;
 use App\Models\JadwalKbm;
@@ -56,6 +57,7 @@ class AbsensiController extends Controller
         $user = auth()->user();
         $isAdminOrKepala = $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
         $mode = $request->get('mode');
+        $bkAttendanceStats = [];
         $hariPiketArr = (array) ($user->guru->hari_piket ?? []);
         $todayEng = \Carbon\Carbon::now()->format('l');
         $map = [
@@ -147,7 +149,7 @@ class AbsensiController extends Controller
             });
         }
         
-        $items = $query->orderBy('tanggal', 'desc')->get();
+        $items = $query->orderBy('tanggal', 'desc')->paginate(20)->withQueryString();
         
         // Get quick access classes for teacher
         $kelasQuickAccess = collect();
@@ -161,6 +163,7 @@ class AbsensiController extends Controller
                 ->get();
 
             $siswaPerluPerhatian = $this->getGuruBkMonitoringData($user->guru_id, $selectedTanggal);
+            $bkAttendanceStats = $this->buildBkAttendanceStats($siswaPerluPerhatian);
         } elseif ($user->guru_id && !$isAdminOrKepala && !$isGuruPiket) {
             // Get all classes taught by this teacher in current semester
             $kelasQuickAccess = JadwalKbm::with(['kelas'])
@@ -228,7 +231,469 @@ class AbsensiController extends Controller
 
         $canPrintExport = $isAdminOrKepala || $this->isGuruPiketUser(auth()->user()) || $isSiswaOfficer;
 
-        return view('absensi.index', compact('items', 'kelasQuickAccess', 'rekapPerKelas', 'selectedTanggal', 'isGuruPiket', 'isGuruBk', 'siswaPerluPerhatian', 'kelasList', 'guruList', 'filterKelasId', 'filterGuruId', 'filterQuery', 'isSiswaOfficer', 'canPrintExport'));
+        return view('absensi.index', compact('items', 'kelasQuickAccess', 'rekapPerKelas', 'selectedTanggal', 'isGuruPiket', 'isGuruBk', 'siswaPerluPerhatian', 'kelasList', 'guruList', 'filterKelasId', 'filterGuruId', 'filterQuery', 'isSiswaOfficer', 'canPrintExport', 'bkAttendanceStats'));
+    }
+
+    public function rekapKelas(Request $request)
+    {
+        $user = auth()->user();
+        $isAdminOrKepala = $user && $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
+
+        $validated = $request->validate([
+            'kelas_id' => ['required', 'integer', 'exists:kelas,id'],
+            'tanggal' => ['nullable', 'date'],
+        ]);
+
+        $tanggal = Carbon::parse($validated['tanggal'] ?? Carbon::today()->format('Y-m-d'));
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $kelas = DB::table('kelas')->where('id', $validated['kelas_id'])->first();
+        abort_unless($kelas, 404);
+
+        $isWaliKelas = $user && (
+            $user->hasRole('Wali Kelas')
+            || (int) $kelas->wali_kelas_id === (int) $user->guru_id
+        );
+        abort_unless($isAdminOrKepala || $isWaliKelas, 403);
+
+        if ($isWaliKelas) {
+            abort_unless((int) $kelas->wali_kelas_id === (int) $user->guru_id, 403);
+        }
+        $hariMap = [
+            'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu',
+            'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu',
+            'Sunday' => 'Minggu',
+        ];
+        $hari = $hariMap[$tanggal->format('l')];
+
+        $jamBelajar = collect();
+        if ($tahun && $semester) {
+            $jamBelajar = DB::table('jadwal_kbm as jk')
+                ->join('jam_belajar as jb', 'jb.id', '=', 'jk.jam_belajar_id')
+                ->where('jk.kelas_id', $kelas->id)
+                ->where('jk.hari', $hari)
+                ->where('jk.tahun_ajaran_id', $tahun->id)
+                ->where('jk.semester_id', $semester->id)
+                ->select('jb.id', 'jb.urutan', 'jb.jam_mulai', 'jb.jam_selesai')
+                ->distinct()
+                ->orderBy('jb.urutan')
+                ->get();
+        }
+
+        $siswa = DB::table('siswa as s')
+            ->leftJoin('users as u', 'u.siswa_id', '=', 's.id')
+            ->where('s.kelas_id', $kelas->id)
+            ->where('s.status_aktif', 1)
+            ->select('s.id', DB::raw("COALESCE(NULLIF(s.nama, ''), u.name, s.nama) as nama"), 's.nis')
+            ->orderBy('nama')
+            ->get();
+        $countsBySiswa = [];
+        foreach ($siswa as $student) {
+            $countsBySiswa[$student->id] = [];
+            foreach ($jamBelajar as $jam) {
+                $countsBySiswa[$student->id][$jam->id] = ['H' => 0, 'A' => 0, 'I' => 0, 'S' => 0];
+            }
+        }
+
+        if ($tahun && $semester && $jamBelajar->isNotEmpty()) {
+            $attendanceRows = DB::table('absensi_kelas as ak')
+                ->join('absensi_siswa as ass', 'ass.absensi_kelas_id', '=', 'ak.id')
+                ->where('ak.kelas_id', $kelas->id)
+                ->whereDate('ak.tanggal', $tanggal->toDateString())
+                ->where('ak.tahun_ajaran_id', $tahun->id)
+                ->where('ak.semester_id', $semester->id)
+                ->select('ass.siswa_id', 'ak.jam_belajar_id', 'ass.status', DB::raw('COUNT(*) as total'))
+                ->groupBy('ass.siswa_id', 'ak.jam_belajar_id', 'ass.status')
+                ->get();
+
+            foreach ($attendanceRows as $row) {
+                if (! isset($countsBySiswa[$row->siswa_id][$row->jam_belajar_id])) {
+                    continue;
+                }
+
+                $status = strtolower(trim((string) $row->status));
+                $statusKey = match (true) {
+                    in_array($status, ['hadir', 'terlambat', 'telat'], true) => 'H',
+                    in_array($status, ['alpha', 'alpa', 'alfa', 'absen', 'tidak_hadir'], true) => 'A',
+                    in_array($status, ['izin', 'ijin'], true) => 'I',
+                    $status === 'sakit' => 'S',
+                    default => null,
+                };
+
+                if ($statusKey) {
+                    $countsBySiswa[$row->siswa_id][$row->jam_belajar_id][$statusKey] += (int) $row->total;
+                }
+            }
+        }
+
+        $rows = $siswa->map(function ($student) use ($countsBySiswa) {
+            $counts = $countsBySiswa[$student->id] ?? [];
+            $jumlah = ['H' => 0, 'A' => 0, 'I' => 0, 'S' => 0];
+            foreach ($counts as $jamCounts) {
+                foreach ($jumlah as $status => $value) {
+                    $jumlah[$status] += $jamCounts[$status];
+                }
+            }
+            $totalStatus = array_sum($jumlah);
+            return (object) [
+                'id' => $student->id,
+                'nama' => $student->nama,
+                'nis' => $student->nis,
+                'counts' => $counts,
+                'jumlah' => $jumlah,
+                'persentase' => $totalStatus > 0 ? round(($jumlah['H'] / $totalStatus) * 100) : 0,
+            ];
+        });
+        $totalSiswaAktif = $rows->count();
+        $persentase = $totalSiswaAktif > 0 ? round($rows->avg('persentase')) : 0;
+        $jumlah = ['H' => 0, 'A' => 0, 'I' => 0, 'S' => 0];
+        foreach ($rows as $row) {
+            foreach ($jumlah as $status => $value) {
+                $jumlah[$status] += $row->jumlah[$status];
+            }
+        }
+
+        return view('absensi.rekap_kelas', compact(
+            'kelas', 'tanggal', 'hari', 'jamBelajar', 'rows', 'jumlah',
+            'persentase', 'totalSiswaAktif'
+        ));
+    }
+
+    public function rekapKelasKeseluruhan(Request $request)
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->hasAnyRole(['Admin', 'Kepala Sekolah']), 403);
+
+        $validated = $request->validate(['tanggal' => ['nullable', 'date']]);
+        $tanggal = Carbon::parse($validated['tanggal'] ?? Carbon::today()->format('Y-m-d'));
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $hariMap = [
+            'Monday' => 'Senin', 'Tuesday' => 'Selasa', 'Wednesday' => 'Rabu',
+            'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu',
+            'Sunday' => 'Minggu',
+        ];
+        $hari = $hariMap[$tanggal->format('l')];
+        $jadwal = collect();
+
+        if ($tahun && $semester) {
+            $jadwal = DB::table('jadwal_kbm as jk')
+                ->join('kelas as k', 'k.id', '=', 'jk.kelas_id')
+                ->join('jam_belajar as jb', 'jb.id', '=', 'jk.jam_belajar_id')
+                ->where('jk.hari', $hari)
+                ->where('jk.tahun_ajaran_id', $tahun->id)
+                ->where('jk.semester_id', $semester->id)
+                ->select('k.id as kelas_id', 'k.nama_kelas', 'jb.id', 'jb.id as jam_belajar_id', 'jb.urutan', 'jb.jam_mulai', 'jb.jam_selesai')
+                ->orderBy('k.nama_kelas')
+                ->orderBy('jb.urutan')
+                ->get();
+        }
+
+        $jamBelajar = $jadwal->unique('jam_belajar_id')->sortBy('urutan')->values();
+        $kelasRows = $jadwal->unique('kelas_id')->values();
+        $jamByClass = $jadwal->groupBy('kelas_id')->map(fn ($items) => $items->pluck('jam_belajar_id')->unique()->values());
+        $countsByClass = [];
+
+        foreach ($kelasRows as $kelasRow) {
+            $countsByClass[$kelasRow->kelas_id] = [];
+            foreach ($jamByClass->get($kelasRow->kelas_id, collect()) as $jamId) {
+                $countsByClass[$kelasRow->kelas_id][$jamId] = ['H' => 0, 'A' => 0, 'I' => 0, 'S' => 0];
+            }
+        }
+
+        if ($tahun && $semester && $kelasRows->isNotEmpty()) {
+            $attendanceRows = DB::table('absensi_kelas as ak')
+                ->join('absensi_siswa as ass', 'ass.absensi_kelas_id', '=', 'ak.id')
+                ->whereIn('ak.kelas_id', $kelasRows->pluck('kelas_id'))
+                ->whereDate('ak.tanggal', $tanggal->toDateString())
+                ->where('ak.tahun_ajaran_id', $tahun->id)
+                ->where('ak.semester_id', $semester->id)
+                ->select('ak.kelas_id', 'ak.jam_belajar_id', 'ass.status', DB::raw('COUNT(*) as total'))
+                ->groupBy('ak.kelas_id', 'ak.jam_belajar_id', 'ass.status')
+                ->get();
+
+            foreach ($attendanceRows as $row) {
+                if (! isset($countsByClass[$row->kelas_id][$row->jam_belajar_id])) {
+                    continue;
+                }
+
+                $status = strtolower(trim((string) $row->status));
+                $statusKey = match (true) {
+                    in_array($status, ['hadir', 'terlambat', 'telat'], true) => 'H',
+                    in_array($status, ['alpha', 'alpa', 'alfa', 'absen', 'tidak_hadir'], true) => 'A',
+                    in_array($status, ['izin', 'ijin'], true) => 'I',
+                    $status === 'sakit' => 'S',
+                    default => null,
+                };
+
+                if ($statusKey) {
+                    $countsByClass[$row->kelas_id][$row->jam_belajar_id][$statusKey] += (int) $row->total;
+                }
+            }
+        }
+
+        $totalSiswaByClass = DB::table('siswa')
+            ->whereIn('kelas_id', $kelasRows->pluck('kelas_id'))
+            ->where('status_aktif', 1)
+            ->select('kelas_id', DB::raw('COUNT(*) as total'))
+            ->groupBy('kelas_id')
+            ->pluck('total', 'kelas_id');
+
+        $rows = $kelasRows->map(function ($kelasRow) use ($countsByClass, $jamByClass, $totalSiswaByClass) {
+            $classCounts = $countsByClass[$kelasRow->kelas_id] ?? [];
+            $jumlah = ['H' => 0, 'A' => 0, 'I' => 0, 'S' => 0];
+            foreach ($classCounts as $counts) {
+                foreach ($jumlah as $status => $value) {
+                    $jumlah[$status] += $counts[$status];
+                }
+            }
+
+            $totalJam = count($classCounts);
+            if ($totalJam > 0) {
+                foreach ($jumlah as $status => $value) {
+                    $jumlah[$status] = round($value / $totalJam, 2);
+                }
+            }
+
+            $totalSiswa = (int) ($totalSiswaByClass[$kelasRow->kelas_id] ?? 0);
+            return (object) [
+                'kelas_id' => $kelasRow->kelas_id,
+                'nama_kelas' => $kelasRow->nama_kelas,
+                'jam_ids' => $jamByClass->get($kelasRow->kelas_id, collect())->all(),
+                'counts' => $classCounts,
+                'jumlah' => $jumlah,
+                'persentase' => $totalSiswa > 0 ? round(($jumlah['H'] / $totalSiswa) * 100, 2) : 0,
+                'total_siswa' => $totalSiswa,
+            ];
+        });
+
+        return view('absensi.rekap_kelas_keseluruhan', compact('tanggal', 'hari', 'jamBelajar', 'rows'));
+    }
+
+    public function rekapBulanan(Request $request)
+    {
+        $user = auth()->user();
+        if (! $user) {
+            abort(403);
+        }
+
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = DB::table('semester')->where('is_active', 1)->first();
+
+        $isAdminOrKepala = $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
+        $kelasId = $request->integer('kelas_id') ?: null;
+        $bulan = $request->integer('bulan') ?: null;
+        $tahunKalender = $request->integer('tahun') ?: null;
+        $applyMonthlyScope = function ($query, string $kelasAlias = 'ak', string $classAlias = 'k') use ($tahun, $semester, $isAdminOrKepala, $user, $kelasId, $bulan, $tahunKalender) {
+            return $query
+                ->when($tahun, fn ($q) => $q->where($kelasAlias . '.tahun_ajaran_id', $tahun->id))
+                ->when($semester, fn ($q) => $q->where($kelasAlias . '.semester_id', $semester->id))
+                ->when(! $isAdminOrKepala && $user->guru_id, function ($q) use ($user, $kelasAlias, $classAlias) {
+                    $q->where(function ($subQ) use ($user, $kelasAlias, $classAlias) {
+                        $subQ->where($kelasAlias . '.guru_id', $user->guru_id)
+                            ->orWhere($classAlias . '.wali_kelas_id', $user->guru_id)
+                            ->orWhere($classAlias . '.guru_bk_id', $user->guru_id);
+                    });
+                })
+                ->when($kelasId, fn ($q) => $q->where($classAlias . '.id', $kelasId))
+                    ->when($bulan, fn ($q) => $q->whereMonth($kelasAlias . '.tanggal', $bulan))
+                    ->when($tahunKalender, fn ($q) => $q->whereYear($kelasAlias . '.tanggal', $tahunKalender));
+        };
+
+        $meetingCountsQuery = $applyMonthlyScope(
+            DB::table('absensi_kelas as ak')->join('kelas as k', 'k.id', '=', 'ak.kelas_id')
+        )
+            ->select(
+                'k.id as kelas_id',
+                DB::raw('YEAR(ak.tanggal) as tahun'),
+                DB::raw('MONTH(ak.tanggal) as bulan'),
+                DB::raw('COUNT(DISTINCT DATE(ak.tanggal)) as total_pertemuan')
+            )
+            ->groupBy('k.id', DB::raw('YEAR(ak.tanggal)'), DB::raw('MONTH(ak.tanggal)'));
+
+        $dailyStatusQuery = $applyMonthlyScope(
+            DB::table('absensi_kelas as ak')
+                ->join('absensi_siswa as ass', 'ass.absensi_kelas_id', '=', 'ak.id')
+                ->join('kelas as k', 'k.id', '=', 'ak.kelas_id')
+                ->join('siswa as s', 's.id', '=', 'ass.siswa_id')
+                ->where('s.status_aktif', 1)
+        )
+            ->select(
+                'ak.kelas_id',
+                'ass.siswa_id',
+                DB::raw('DATE(ak.tanggal) as tanggal'),
+                DB::raw("MAX(CASE
+                    WHEN LOWER(ass.status) = 'hadir' THEN 5
+                    WHEN LOWER(ass.status) IN ('terlambat','telat') THEN 4
+                    WHEN LOWER(ass.status) IN ('izin','ijin') THEN 3
+                    WHEN LOWER(ass.status) = 'sakit' THEN 2
+                    WHEN LOWER(ass.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 1
+                    ELSE 0
+                END) as status_rank")
+            )
+            ->groupBy('ak.kelas_id', 'ass.siswa_id', DB::raw('DATE(ak.tanggal)'));
+
+        $query = DB::query()
+            ->fromSub($dailyStatusQuery, 'daily_status')
+            ->join('kelas as k', 'k.id', '=', 'daily_status.kelas_id')
+            ->joinSub($meetingCountsQuery, 'meeting_counts', function ($join) {
+                $join->on('meeting_counts.kelas_id', '=', 'daily_status.kelas_id')
+                    ->on('meeting_counts.tahun', '=', DB::raw('YEAR(daily_status.tanggal)'))
+                    ->on('meeting_counts.bulan', '=', DB::raw('MONTH(daily_status.tanggal)'));
+            })
+            ->select(
+                'k.id as kelas_id',
+                'k.nama_kelas',
+                DB::raw('YEAR(daily_status.tanggal) as tahun'),
+                DB::raw('MONTH(daily_status.tanggal) as bulan'),
+                'meeting_counts.total_pertemuan',
+                DB::raw('COUNT(DISTINCT CASE WHEN daily_status.status_rank = 5 THEN daily_status.tanggal END) as hadir'),
+                DB::raw('COUNT(DISTINCT CASE WHEN daily_status.status_rank = 4 THEN daily_status.tanggal END) as terlambat'),
+                DB::raw('COUNT(DISTINCT CASE WHEN daily_status.status_rank = 3 THEN daily_status.tanggal END) as izin'),
+                DB::raw('COUNT(DISTINCT CASE WHEN daily_status.status_rank = 2 THEN daily_status.tanggal END) as sakit'),
+                DB::raw('COUNT(DISTINCT CASE WHEN daily_status.status_rank = 1 THEN daily_status.tanggal END) as alpha')
+            )
+            ->groupBy('k.id', 'k.nama_kelas', 'meeting_counts.total_pertemuan', DB::raw('YEAR(daily_status.tanggal)'), DB::raw('MONTH(daily_status.tanggal)'))
+            ->orderBy(DB::raw('YEAR(daily_status.tanggal)'), 'desc')
+            ->orderBy(DB::raw('MONTH(daily_status.tanggal)'), 'desc')
+            ->orderBy('k.nama_kelas', 'asc');
+
+        $rekapBulanan = $query->get();
+
+        $kelasList = DB::table('kelas as k')
+            ->join('absensi_kelas as ak', 'ak.kelas_id', '=', 'k.id')
+            ->when($tahun, fn ($q) => $q->where('ak.tahun_ajaran_id', $tahun->id))
+            ->when($semester, fn ($q) => $q->where('ak.semester_id', $semester->id))
+            ->when(! $isAdminOrKepala && $user->guru_id, function ($q) use ($user) {
+                $q->where(function ($subQ) use ($user) {
+                    $subQ->where('ak.guru_id', $user->guru_id)
+                        ->orWhere('k.wali_kelas_id', $user->guru_id)
+                        ->orWhere('k.guru_bk_id', $user->guru_id);
+                });
+            })
+            ->select('k.id', 'k.nama_kelas')
+            ->distinct()
+            ->orderBy('k.nama_kelas')
+            ->get();
+
+        return view('absensi.rekap_bulanan', compact('rekapBulanan', 'tahun', 'semester', 'kelasList', 'kelasId', 'bulan', 'tahunKalender'));
+    }
+
+    public function rekapBulananDetail(Request $request)
+    {
+        [$user, $tahun, $semester, $kelasId, $bulan, $tahunKalender] = $this->monthlyReportParameters($request);
+        $this->ensureMonthlyReportAccess($user, $tahun, $semester, $kelasId);
+
+        $startDate = Carbon::create($tahunKalender, $bulan, 1)->startOfMonth()->format('Y-m-d');
+        $endDate = Carbon::create($tahunKalender, $bulan, 1)->endOfMonth()->format('Y-m-d');
+        $rows = $this->getRangeStudentReportRows($startDate, $endDate, $kelasId, $tahun, $semester);
+        $kelas = DB::table('kelas')->where('id', $kelasId)->first();
+        $bulanLabel = $this->monthlyReportMonthLabel($bulan);
+
+        return view('absensi.reports.guru_kelas_pdf', [
+            'monthlyRows' => $rows,
+            'monthlyKelas' => $kelas,
+            'monthlyBulanLabel' => $bulanLabel,
+            'tahun' => $tahun,
+            'semester' => $semester,
+            'sekolah' => DB::table('sekolah')->first(),
+        ]);
+    }
+
+    public function exportRekapBulanan(Request $request)
+    {
+        [$user, $tahun, $semester, $kelasId, $bulan, $tahunKalender] = $this->monthlyReportParameters($request);
+        $this->ensureMonthlyReportAccess($user, $tahun, $semester, $kelasId);
+
+        $startDate = Carbon::create($tahunKalender, $bulan, 1)->startOfMonth()->format('Y-m-d');
+        $endDate = Carbon::create($tahunKalender, $bulan, 1)->endOfMonth()->format('Y-m-d');
+        $rows = $this->getRangeStudentReportRows($startDate, $endDate, $kelasId, $tahun, $semester);
+        $kelasName = DB::table('kelas')->where('id', $kelasId)->value('nama_kelas') ?? 'kelas';
+        $safeKelasName = preg_replace('/[^A-Za-z0-9_-]/', '_', $kelasName);
+        $filename = 'Rekap-Absensi-' . $safeKelasName . '-' . Carbon::create($tahunKalender, $bulan, 1)->format('Ym') . '.xlsx';
+
+        return Excel::download(new AbsensiLaporanSiswaRangeExport($rows), $filename);
+    }
+
+    public function printRekapBulanan(Request $request)
+    {
+        [$user, $tahun, $semester, $kelasId, $bulan, $tahunKalender] = $this->monthlyReportParameters($request);
+        $this->ensureMonthlyReportAccess($user, $tahun, $semester, $kelasId);
+
+        $startDate = Carbon::create($tahunKalender, $bulan, 1)->startOfMonth()->format('Y-m-d');
+        $endDate = Carbon::create($tahunKalender, $bulan, 1)->endOfMonth()->format('Y-m-d');
+        $rows = $this->getRangeStudentReportRows($startDate, $endDate, $kelasId, $tahun, $semester);
+        $kelas = DB::table('kelas')->where('id', $kelasId)->first();
+        $sekolah = DB::table('sekolah')->first();
+        $bulanLabel = $this->monthlyReportMonthLabel($bulan);
+        $pdf = \PDF::loadView('absensi.reports.guru_kelas_pdf', [
+            'monthlyRows' => $rows,
+            'monthlyKelas' => $kelas,
+            'monthlyBulanLabel' => $bulanLabel,
+            'tahun' => $tahun,
+            'semester' => $semester,
+            'sekolah' => $sekolah,
+        ]);
+        $pdf->setPaper('a4', 'landscape');
+
+        return $pdf->download('Rekap-Absensi-' . ($kelas->nama_kelas ?? 'kelas') . '-' . $bulan . '.pdf');
+    }
+
+    private function monthlyReportParameters(Request $request): array
+    {
+        $user = auth()->user();
+        abort_unless($user, 403);
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $kelasId = $request->integer('kelas_id');
+        $bulan = $request->integer('bulan');
+        $tahunKalender = $request->integer('tahun');
+        abort_unless($kelasId && $bulan >= 1 && $bulan <= 12 && $tahunKalender >= 2000, 422, 'Kelas, bulan, dan tahun wajib dipilih.');
+
+        return [$user, $tahun, $semester, $kelasId, $bulan, $tahunKalender];
+    }
+
+    private function ensureMonthlyReportAccess($user, $tahun, $semester, int $kelasId): void
+    {
+        $isAdminOrKepala = $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
+        
+        // Admin/Kepala bisa akses semua kelas
+        if ($isAdminOrKepala) {
+            $exists = DB::table('absensi_kelas')
+                ->where('kelas_id', $kelasId)
+                ->when($tahun, fn ($q) => $q->where('tahun_ajaran_id', $tahun->id))
+                ->when($semester, fn ($q) => $q->where('semester_id', $semester->id))
+                ->exists();
+        } else if ($user->guru_id) {
+            // Guru bisa akses kelas yang:
+            // 1. Diajar langsung (ak.guru_id)
+            // 2. Dipimpin sebagai wali kelas (k.wali_kelas_id)
+            // 3. Dibina sebagai guru BK (k.guru_bk_id)
+            $exists = DB::table('absensi_kelas as ak')
+                ->join('kelas as k', 'k.id', '=', 'ak.kelas_id')
+                ->where('k.id', $kelasId)
+                ->when($tahun, fn ($q) => $q->where('ak.tahun_ajaran_id', $tahun->id))
+                ->when($semester, fn ($q) => $q->where('ak.semester_id', $semester->id))
+                ->where(function ($q) use ($user) {
+                    $q->where('ak.guru_id', $user->guru_id)
+                        ->orWhere('k.wali_kelas_id', $user->guru_id)
+                        ->orWhere('k.guru_bk_id', $user->guru_id);
+                })
+                ->exists();
+        } else {
+            $exists = false;
+        }
+        
+        abort_unless($exists, 403, 'Akses rekap kelas ditolak.');
+    }
+
+    private function monthlyReportMonthLabel(int $bulan): string
+    {
+        return [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ][$bulan] ?? '-';
     }
 
     public function exportBkMonitoring(Request $request)
@@ -1093,12 +1558,14 @@ class AbsensiController extends Controller
         $verificationValidFrom = null;
         $verificationValidTo = null;
         $verificationRecord = null;
+        
+        $verificationManualActive = false;
 
         if ($selectedKelasId && $selectedDate) {
             $verificationQuery = AttendanceVerificationCode::where('kelas_id', $selectedKelasId)
                 ->where('tanggal', $selectedDate)
                 ->where(function ($q) {
-                    $q->whereNull('expires_at')->orWhere('expires_at', '>=', Carbon::now());
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>=', Carbon::now('UTC'));
                 });
 
             if ($selectedJamBelajarId) {
@@ -1112,7 +1579,7 @@ class AbsensiController extends Controller
                 $verificationRecord = AttendanceVerificationCode::where('kelas_id', $selectedKelasId)
                     ->where('tanggal', $selectedDate)
                     ->where(function ($q) {
-                        $q->whereNull('expires_at')->orWhere('expires_at', '>=', Carbon::now());
+                        $q->whereNull('expires_at')->orWhere('expires_at', '>=', Carbon::now('UTC'));
                     })
                     ->orderByDesc('id')
                     ->first();
@@ -1121,17 +1588,33 @@ class AbsensiController extends Controller
             if ($verificationRecord) {
                 $verificationActive = true;
                 $verificationCode = $verificationRecord->kode;
-                $verificationExpiresAt = $verificationRecord->expires_at
-                    ? Carbon::parse($verificationRecord->expires_at)->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i:sP')
+                $rawExpiresAt = $verificationRecord->getRawOriginal('expires_at');
+                $verificationExpiresAt = $rawExpiresAt
+                    ? Carbon::parse($rawExpiresAt, 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i:sP')
                     : null;
-                $verificationExpiresAtTimestamp = $verificationRecord->expires_at
-                    ? $verificationRecord->expires_at->timestamp * 1000
+                $verificationExpiresAtTimestamp = $rawExpiresAt
+                    ? Carbon::parse($rawExpiresAt, 'UTC')->timestamp * 1000
                     : null;
                 $verificationValidFrom = $verificationRecord->valid_from ? Carbon::parse($verificationRecord->valid_from)->format('H:i') : null;
                 $verificationValidTo = $verificationRecord->valid_to ? Carbon::parse($verificationRecord->valid_to)->format('H:i') : null;
                 if (! $selectedJamBelajarId && $verificationRecord->jam_belajar_id) {
                     $selectedJamBelajarId = $verificationRecord->jam_belajar_id;
                 }
+            }
+
+            // Check for manual verification
+            $absensiKelas = AbsensiKelas::where('kelas_id', $selectedKelasId)
+                ->whereDate('tanggal', $selectedDate)
+                ->when($selectedJamBelajarId, fn($q) => $q->where('jam_belajar_id', $selectedJamBelajarId))
+                ->first();
+
+            $verificationManualValidFrom = null;
+            $verificationManualValidTo = null;
+
+            if ($absensiKelas && $absensiKelas->verifikasi_manual_aktif) {
+                $verificationManualActive = true;
+                $verificationManualValidFrom = $absensiKelas->verifikasi_manual_valid_from ? Carbon::parse($absensiKelas->verifikasi_manual_valid_from)->format('H:i') : null;
+                $verificationManualValidTo = $absensiKelas->verifikasi_manual_valid_to ? Carbon::parse($absensiKelas->verifikasi_manual_valid_to)->format('H:i') : null;
             }
         }
 
@@ -1157,6 +1640,9 @@ class AbsensiController extends Controller
             'verificationExpiresAtTimestamp',
             'verificationValidFrom',
             'verificationValidTo',
+            'verificationManualActive',
+            'verificationManualValidFrom',
+            'verificationManualValidTo',
             'isAdminOrKepala'
         ));
     }
@@ -1166,6 +1652,11 @@ class AbsensiController extends Controller
         $user = auth()->user();
         if (! $user) {
             return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $verificationEnabled = (bool) (new \App\Services\SettingsManager())->get('attendance.verification_enabled', true);
+        if (! $user->hasAnyRole(['Admin', 'Kepala Sekolah']) && ! $verificationEnabled) {
+            return response()->json(['success' => false, 'message' => 'Verifikasi absensi dinonaktifkan untuk role non-admin.'], 403);
         }
 
         $validated = $request->validate([
@@ -1205,21 +1696,27 @@ class AbsensiController extends Controller
         // Convert to UTC before persisting so Laravel reads it back correctly
         $expiresAtUtc = $expiresAt->copy()->setTimezone('UTC');
 
-        // Upsert verification record
-        $record = AttendanceVerificationCode::updateOrCreate(
-            [
-                'guru_id' => $guruId,
+        try {
+            $record = AttendanceVerificationCode::updateOrCreate(
+                [
+                    'guru_id' => $guruId,
+                    'kelas_id' => $validated['kelas_id'],
+                    'jam_belajar_id' => $validated['jam_belajar_id'] ?? null,
+                    'tanggal' => $validated['tanggal'],
+                ],
+                $this->buildVerificationRecordValues($code, $expiresAtUtc, $validated)
+            );
+        } catch (\Throwable $e) {
+            Log::error('absensi.verification.refresh_failed', [
                 'kelas_id' => $validated['kelas_id'],
                 'jam_belajar_id' => $validated['jam_belajar_id'] ?? null,
                 'tanggal' => $validated['tanggal'],
-            ],
-            [
-                'kode' => $code,
-                'expires_at' => $expiresAtUtc,
-                'valid_from' => $validated['verification_valid_from'] ?? null,
-                'valid_to' => $validated['verification_valid_to'] ?? null,
-            ]
-        );
+                'guru_id' => $guruId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json(['success' => false, 'message' => 'Gagal memperbarui kode verifikasi.'], 500);
+        }
 
             return response()->json([
                 'success' => true,
@@ -1234,6 +1731,11 @@ class AbsensiController extends Controller
         $user = auth()->user();
         if (! $user) {
             return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
+        $verificationEnabled = (bool) (new \App\Services\SettingsManager())->get('attendance.verification_enabled', true);
+        if (! $user->hasAnyRole(['Admin', 'Kepala Sekolah']) && ! $verificationEnabled) {
+            return response()->json(['success' => false, 'message' => 'Verifikasi absensi dinonaktifkan untuk role non-admin.'], 403);
         }
 
         $validated = $request->validate([
@@ -1300,14 +1802,17 @@ class AbsensiController extends Controller
                     'jam_belajar_id' => $validated['jam_belajar_id'] ?? null,
                     'tanggal' => $validated['tanggal'],
                 ],
-                [
-                    'kode' => $code,
-                    'expires_at' => $expiresAtUtc,
-                    'valid_from' => $validated['verification_valid_from'] ?? null,
-                    'valid_to' => $validated['verification_valid_to'] ?? null,
-                ]
+                $this->buildVerificationRecordValues($code, $expiresAtUtc, $validated)
             );
         } catch (\Throwable $e) {
+            Log::error('absensi.verification.save_failed', [
+                'kelas_id' => $validated['kelas_id'],
+                'jam_belajar_id' => $validated['jam_belajar_id'] ?? null,
+                'tanggal' => $validated['tanggal'],
+                'guru_id' => $guruId,
+                'error' => $e->getMessage(),
+            ]);
+
             return response()->json(['success' => false, 'message' => 'Gagal menyimpan konfigurasi verifikasi.'], 500);
         }
 
@@ -1322,6 +1827,224 @@ class AbsensiController extends Controller
         ]);
     }
 
+    public function saveManualVerificationConfig(Request $request)
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
+        $verificationEnabled = (bool) (new \App\Services\SettingsManager())->get('attendance.verification_enabled', true);
+        if (! $user->hasAnyRole(['Admin', 'Kepala Sekolah']) && ! $verificationEnabled) {
+            return response()->json(['success' => false, 'message' => 'Verifikasi absensi dinonaktifkan untuk role non-admin.'], 403);
+        }
+
+        $validated = $request->validate([
+            'kelas_id' => 'required|exists:kelas,id',
+            'tanggal' => 'required|date',
+            'jam_belajar_id' => 'nullable|exists:jam_belajar,id',
+            'verifikasi_manual_aktif' => 'nullable|boolean',
+            'verifikasi_manual_valid_from' => 'nullable|date_format:H:i',
+            'verifikasi_manual_valid_to' => 'nullable|date_format:H:i',
+        ]);
+
+        if (! empty($validated['verifikasi_manual_valid_from']) && ! empty($validated['verifikasi_manual_valid_to']) && $validated['verifikasi_manual_valid_to'] < $validated['verifikasi_manual_valid_from']) {
+            return response()->json(['success' => false, 'message' => 'Waktu akhir harus sama atau setelah waktu mulai.'], 422);
+        }
+
+        // Hapus verifikasi kode jika verifikasi manual diaktifkan
+        $active = (bool) ($validated['verifikasi_manual_aktif'] ?? false);
+        $validFrom = $active && ! empty($validated['verifikasi_manual_valid_from'])
+            ? Carbon::createFromFormat('H:i', $validated['verifikasi_manual_valid_from'])->format('H:i:s')
+            : null;
+        $validTo = $active && ! empty($validated['verifikasi_manual_valid_to'])
+            ? Carbon::createFromFormat('H:i', $validated['verifikasi_manual_valid_to'])->format('H:i:s')
+            : null;
+        $jamId = $validated['jam_belajar_id'] ?? null;
+
+        // Jika verifikasi manual diaktifkan, nonaktifkan verifikasi kode di AbsensiKelas yang sesuai
+        try {
+            $tahunAjaran = TahunAjaran::where('is_active', 1)->first();
+            $semester = Semester::where('is_active', 1)->first();
+
+            $absensiKelas = AbsensiKelas::where('kelas_id', $validated['kelas_id'])
+                ->whereDate('tanggal', $validated['tanggal'])
+                ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
+                ->first();
+
+            if ($active) {
+                // Jika verifikasi manual DIAKTIFKAN
+                if ($absensiKelas) {
+                    // Update existing record
+                    $absensiKelas->update([
+                        'verifikasi_aktif' => false,
+                        'kode_verifikasi' => null,
+                        'kode_verifikasi_expires_at' => null,
+                        'verifikasi_manual_aktif' => true,
+                        'verifikasi_manual_expires_at' => null,
+                        'verifikasi_manual_valid_from' => $validFrom,
+                        'verifikasi_manual_valid_to' => $validTo,
+                    ]);
+                } else {
+                    // Create new AbsensiKelas record jika belum ada
+                    if ($tahunAjaran && $semester) {
+                        AbsensiKelas::create([
+                            'kelas_id' => $validated['kelas_id'],
+                            'tanggal' => $validated['tanggal'],
+                            'jam_belajar_id' => $jamId,
+                            'tahun_ajaran_id' => $tahunAjaran->id,
+                            'semester_id' => $semester->id,
+                            'guru_id' => auth()->user()->guru_id ?? null,
+                            'verifikasi_aktif' => false,
+                            'kode_verifikasi' => null,
+                            'kode_verifikasi_expires_at' => null,
+                            'verifikasi_manual_aktif' => true,
+                            'verifikasi_manual_expires_at' => null,
+                            'verifikasi_manual_valid_from' => $validFrom,
+                            'verifikasi_manual_valid_to' => $validTo,
+                        ]);
+                    } else {
+                        Log::warning('Gagal membuat AbsensiKelas: tahun_ajaran atau semester aktif tidak ditemukan', [
+                            'kelas_id' => $validated['kelas_id'],
+                            'tanggal' => $validated['tanggal'],
+                            'tahun_ajaran_aktif' => (bool) $tahunAjaran,
+                            'semester_aktif' => (bool) $semester,
+                        ]);
+                    }
+                }
+
+                // Juga hapus verifikasi codes dari AttendanceVerificationCode
+                AttendanceVerificationCode::where('kelas_id', $validated['kelas_id'])
+                    ->where('tanggal', $validated['tanggal'])
+                    ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
+                    ->delete();
+            } else {
+                // Jika verifikasi manual DINONAKTIFKAN
+                if ($absensiKelas) {
+                    // Update untuk turn off manual verification
+                    $absensiKelas->update([
+                        'verifikasi_manual_aktif' => false,
+                        'verifikasi_manual_expires_at' => null,
+                        'verifikasi_manual_valid_from' => null,
+                        'verifikasi_manual_valid_to' => null,
+                    ]);
+                }
+                // Tidak perlu delete AttendanceVerificationCode jika turn off manual
+            }
+        } catch (\Throwable $e) {
+            Log::error('absensi.verification.manual.save_failed', [
+                'kelas_id' => $validated['kelas_id'],
+                'jam_belajar_id' => $jamId,
+                'tanggal' => $validated['tanggal'],
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json(['success' => false, 'message' => 'Gagal menyimpan konfigurasi verifikasi manual.'], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Konfigurasi verifikasi manual berhasil disimpan.',
+            'verificationManualActive' => $active,
+            'verificationManualValidFrom' => $validFrom ? Carbon::parse($validFrom)->format('H:i') : null,
+            'verificationManualValidTo' => $validTo ? Carbon::parse($validTo)->format('H:i') : null,
+        ]);
+    }
+
+    public function loadVerificationState(Request $request)
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
+        $validated = $request->validate([
+            'kelas_id' => 'required|exists:kelas,id',
+            'tanggal' => 'required|date_format:Y-m-d',
+            'jam_belajar_id' => 'nullable|exists:jam_belajar,id',
+        ]);
+
+        $jamId = $validated['jam_belajar_id'] ?? null;
+
+        try {
+            // Check for manual verification state
+            $manualVerification = AbsensiKelas::where('kelas_id', $validated['kelas_id'])
+                ->whereDate('tanggal', $validated['tanggal'])
+                ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
+                ->first();
+
+            $verificationManualActive = false;
+            $verificationManualValidFrom = null;
+            $verificationManualValidTo = null;
+            if ($manualVerification && $manualVerification->verifikasi_manual_aktif) {
+                $verificationManualActive = true;
+                $verificationManualValidFrom = $manualVerification->verifikasi_manual_valid_from ? Carbon::parse($manualVerification->verifikasi_manual_valid_from)->format('H:i') : null;
+                $verificationManualValidTo = $manualVerification->verifikasi_manual_valid_to ? Carbon::parse($manualVerification->verifikasi_manual_valid_to)->format('H:i') : null;
+            }
+
+            // Check for kode verifikasi state
+            $verificationCode = AttendanceVerificationCode::where('kelas_id', $validated['kelas_id'])
+                ->where('tanggal', $validated['tanggal'])
+                ->where(function ($q) {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>=', Carbon::now('UTC'));
+                });
+
+            if ($jamId) {
+                $verificationCode->where('jam_belajar_id', $jamId);
+            }
+
+            $verificationRecord = $verificationCode->orderByDesc('id')->first();
+
+            $verificationActive = false;
+            $kode = null;
+            $expiresAt = null;
+            $expiresAtTimestamp = null;
+            $validFrom = null;
+            $validTo = null;
+
+            if ($verificationRecord) {
+                $verificationActive = true;
+                $kode = $verificationRecord->kode;
+                $rawExpiresAt = $verificationRecord->getRawOriginal('expires_at');
+                $expiresAt = $rawExpiresAt
+                    ? Carbon::parse($rawExpiresAt, 'UTC')->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i:sP')
+                    : null;
+                $expiresAtTimestamp = $rawExpiresAt
+                    ? Carbon::parse($rawExpiresAt, 'UTC')->timestamp * 1000
+                    : null;
+                $validFrom = $verificationRecord->valid_from ? Carbon::parse($verificationRecord->valid_from)->format('H:i') : null;
+                $validTo = $verificationRecord->valid_to ? Carbon::parse($verificationRecord->valid_to)->format('H:i') : null;
+            }
+
+            return response()->json([
+                'success' => true,
+                'verificationManualActive' => $verificationManualActive,
+                'verificationManualValidFrom' => $verificationManualValidFrom,
+                'verificationManualValidTo' => $verificationManualValidTo,
+                'verificationActive' => $verificationActive,
+                'verificationCode' => $kode,
+                'verificationExpiresAt' => $expiresAt,
+                'verificationExpiresAtTimestamp' => $expiresAtTimestamp,
+                'verificationValidFrom' => $validFrom,
+                'verificationValidTo' => $validTo,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('absensi.verification.load_state_failed', [
+                'kelas_id' => $validated['kelas_id'],
+                'tanggal' => $validated['tanggal'],
+                'jam_belajar_id' => $validated['jam_belajar_id'] ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal memuat status verifikasi',
+                'verificationManualActive' => false,
+                'verificationActive' => false,
+            ]);
+        }
+    }
+
     public function verifyStudent(Request $request)
     {
         $user = auth()->user();
@@ -1329,15 +2052,20 @@ class AbsensiController extends Controller
             return response()->json(['success' => false, 'message' => 'Akses ditolak'], 403);
         }
 
+        $verificationEnabled = (bool) (new \App\Services\SettingsManager())->get('attendance.verification_enabled', true);
+        if (! $user->hasRole('Admin') && ! $user->hasRole('Kepala Sekolah') && ! $verificationEnabled) {
+            return response()->json(['success' => false, 'message' => 'Verifikasi absensi dinonaktifkan untuk role non-admin.'], 403);
+        }
+
         $validated = $request->validate([
-            'kode' => 'required|string',
+            'kode' => 'nullable|string',
             'kelas_id' => 'nullable|exists:kelas,id',
             'tanggal' => 'nullable|date',
             'jam_belajar_id' => 'nullable|exists:jam_belajar,id',
         ]);
 
         $tanggal = $validated['tanggal'] ?? date('Y-m-d');
-        $kode = trim($validated['kode']);
+        $kode = (isset($validated['kode']) && $validated['kode']) ? trim($validated['kode']) : null;
         $kelasId = $validated['kelas_id'] ?? ($user->siswa->kelas_id ?? null);
         $jamId = $validated['jam_belajar_id'] ?? null;
 
@@ -1345,47 +2073,77 @@ class AbsensiController extends Controller
             return response()->json(['success' => false, 'message' => 'Kelas tidak ditemukan untuk siswa ini.'], 400);
         }
 
-        $now = Carbon::now();
+        $now = Carbon::now('UTC');
 
-        // Try find by verification table first (active code generated by teacher)
-        $verif = AttendanceVerificationCode::where('kelas_id', $kelasId)
-            ->where('tanggal', $tanggal)
-            ->where('kode', $kode)
-            ->where(function($q) use ($now) {
-                $q->whereNull('expires_at')->orWhere('expires_at', '>=', $now);
-            })
-            ->when($jamId, function ($q) use ($jamId) { return $q->where('jam_belajar_id', $jamId); })
+        // Check if manual verification is active
+        $absensiKelas = AbsensiKelas::where('kelas_id', $kelasId)
+            ->whereDate('tanggal', $tanggal)
+            ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
             ->first();
 
-        if ($verif) {
-            $currentTime = Carbon::now()->format('H:i');
-            if (! empty($verif->valid_from) && $currentTime < $verif->valid_from) {
-                $verif = null;
-            }
-            if (! empty($verif->valid_to) && $currentTime > $verif->valid_to) {
-                $verif = null;
-            }
-        }
-
-        // If not found, try match against AbsensiKelas.kode_verifikasi (in case code was stored in absensi record)
+        $verif = null;
         $absensi = null;
-        if ($verif) {
-            // find an AbsensiKelas record that matches the scope (if exists)
-            $absensi = AbsensiKelas::where('kelas_id', $kelasId)
-                ->whereDate('tanggal', $tanggal)
-                ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
-                ->where(function($q) use ($kode) {
-                    $q->where('kode_verifikasi', $kode)->orWhereNull('kode_verifikasi');
+
+        // If manual verification is active, allow verification without code (subject to valid time range)
+        if ($absensiKelas && $absensiKelas->verifikasi_manual_aktif) {
+            $currentTime = Carbon::now('Asia/Jakarta')->format('H:i');
+            if (! empty($absensiKelas->verifikasi_manual_valid_from)) {
+                $from = Carbon::parse($absensiKelas->verifikasi_manual_valid_from)->format('H:i');
+                if ($currentTime < $from) {
+                    return response()->json(['success' => false, 'message' => "Verifikasi manual belum dibuka (aktif mulai jam {$from})."], 400);
+                }
+            }
+            if (! empty($absensiKelas->verifikasi_manual_valid_to)) {
+                $to = Carbon::parse($absensiKelas->verifikasi_manual_valid_to)->format('H:i');
+                if ($currentTime > $to) {
+                    return response()->json(['success' => false, 'message' => "Verifikasi manual sudah ditutup (berakhir jam {$to})."], 400);
+                }
+            }
+            $absensi = $absensiKelas;
+            // Proceed with manual verification
+        } else if ($kode) {
+            // Try find by verification table first (active code generated by teacher)
+            $verif = AttendanceVerificationCode::where('kelas_id', $kelasId)
+                ->where('tanggal', $tanggal)
+                ->where('kode', $kode)
+                ->where(function($q) use ($now) {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>=', $now);
                 })
-                ->orderByDesc('id')
+                ->when($jamId, function ($q) use ($jamId) { return $q->where('jam_belajar_id', $jamId); })
                 ->first();
+
+            if ($verif) {
+                $currentTime = Carbon::now('Asia/Jakarta')->format('H:i');
+                if (! empty($verif->valid_from) && $currentTime < $verif->valid_from) {
+                    $verif = null;
+                }
+                if (! empty($verif->valid_to) && $currentTime > $verif->valid_to) {
+                    $verif = null;
+                }
+            }
+
+            // If not found, try match against AbsensiKelas.kode_verifikasi (in case code was stored in absensi record)
+            if ($verif) {
+                // find an AbsensiKelas record that matches the scope (if exists)
+                $absensi = AbsensiKelas::where('kelas_id', $kelasId)
+                    ->whereDate('tanggal', $tanggal)
+                    ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
+                    ->where(function($q) use ($kode) {
+                        $q->where('kode_verifikasi', $kode)->orWhereNull('kode_verifikasi');
+                    })
+                    ->orderByDesc('id')
+                    ->first();
+            } else {
+                $absensi = AbsensiKelas::where('kelas_id', $kelasId)
+                    ->whereDate('tanggal', $tanggal)
+                    ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
+                    ->where('kode_verifikasi', $kode)
+                    ->orderByDesc('id')
+                    ->first();
+            }
         } else {
-            $absensi = AbsensiKelas::where('kelas_id', $kelasId)
-                ->whereDate('tanggal', $tanggal)
-                ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
-                ->where('kode_verifikasi', $kode)
-                ->orderByDesc('id')
-                ->first();
+            // No code provided and no manual verification active
+            return response()->json(['success' => false, 'message' => 'Kode verifikasi diperlukan.'], 400);
         }
 
         if (! $verif && ! $absensi) {
@@ -1494,6 +2252,7 @@ class AbsensiController extends Controller
             // Update agenda/guru note
             $this->updateAgendaGuruAttendanceNote($absensiKelas);
             $this->flushStudentReportCache();
+            $this->flushExistingAbsensiCache($kelasId, $tanggal);
 
             // Broadcast real-time notification so teacher view can update
             try {
@@ -1566,7 +2325,7 @@ class AbsensiController extends Controller
             'jumlah_sakit' => 'nullable|integer|min:0',
             'jumlah_izin' => 'nullable|integer|min:0',
             'jumlah_alpa' => 'nullable|integer|min:0',
-            'status_sisa' => 'nullable|in:hadir,terlambat,sakit,izin,alpa',
+            'status_sisa' => 'nullable|in:hadir,terlambat,sakit,izin,alpa,bolos',
             'overwrite_existing' => 'nullable|boolean',
         ]);
 
@@ -1700,6 +2459,15 @@ class AbsensiController extends Controller
 
                     if ($existingAbsensiPerHari->isNotEmpty() && $overwriteExisting) {
                         $existingIds = $existingAbsensiPerHari->pluck('id');
+                        AbsensiSiswa::whereIn('absensi_kelas_id', $existingIds)->get()
+                            ->each(function (AbsensiSiswa $attendance) {
+                                app(\App\Services\AttendanceChangeLog::class)->recordModelChange(
+                                    $attendance,
+                                    'hapus',
+                                    $attendance->getAttributes(),
+                                    []
+                                );
+                            });
                         AbsensiSiswa::whereIn('absensi_kelas_id', $existingIds)->delete();
 
                         if (Schema::hasTable('laporan_siswa_guru') && Schema::hasColumn('laporan_siswa_guru', 'absensi_kelas_id')) {
@@ -1748,6 +2516,15 @@ class AbsensiController extends Controller
                             'status_kelas' => $validated['status_kelas'] ?? null,
                         ]);
 
+                        AbsensiSiswa::where('absensi_kelas_id', $existingAbsensi->id)->get()
+                            ->each(function (AbsensiSiswa $attendance) {
+                                app(\App\Services\AttendanceChangeLog::class)->recordModelChange(
+                                    $attendance,
+                                    'hapus',
+                                    $attendance->getAttributes(),
+                                    []
+                                );
+                            });
                         AbsensiSiswa::where('absensi_kelas_id', $existingAbsensi->id)->delete();
                         $absensi = $existingAbsensi;
                         $updatedCount++;
@@ -1862,6 +2639,14 @@ class AbsensiController extends Controller
 
         $absensiSiswa = $request->input('absensi_siswa', []);
         $keteranganSiswa = $request->input('keterangan_siswa', []);
+
+        $activeIzinKegiatan = IzinKegiatan::query()
+            ->where('kelas_id', $validated['kelas_id'])
+            ->where('is_active', true)
+            ->whereDate('tanggal_mulai', '<=', $validated['tanggal'])
+            ->whereDate('tanggal_selesai', '>=', $validated['tanggal'])
+            ->get()
+            ->keyBy('siswa_id');
 
         if ($this->isFutureDate($validated['tanggal'])) {
             return back()->withInput()->withErrors(['tanggal' => 'Tanggal absensi tidak boleh lebih dari hari ini.']);
@@ -2132,13 +2917,17 @@ class AbsensiController extends Controller
                 }
 
                 foreach ($absensiSiswa as $siswaId => $status) {
+                    $izin = $activeIzinKegiatan->get($siswaId);
+                    if ($izin) {
+                        $status = 'hadir';
+                    }
                     $normalizedStatus = $this->normalizeAttendanceStatus($status);
                     if (!empty($normalizedStatus)) {
                         AbsensiSiswa::create([
                             'absensi_kelas_id' => $absensi->id,
                             'siswa_id' => $siswaId,
                             'status' => $normalizedStatus,
-                            'keterangan' => $keteranganSiswa[$siswaId] ?? null,
+                            'keterangan' => $izin ? ($izin->keterangan_kegiatan ?? null) : ($keteranganSiswa[$siswaId] ?? null),
                         ]);
                         $savedAbsensiSiswaCount++;
                     }
@@ -2153,6 +2942,7 @@ class AbsensiController extends Controller
 
             DB::commit();
             $this->flushStudentReportCache();
+            $this->flushExistingAbsensiCache($validated['kelas_id'], $validated['tanggal']);
 
             $jamBelajarLabels = JamBelajar::whereIn('id', array_values(array_unique($appliedJamIds)))
                 ->orderBy('urutan')
@@ -2213,7 +3003,16 @@ class AbsensiController extends Controller
             $isGuruPiket = in_array($todayIndo, $hariPiketArr, true);
         }
 
-        return view('absensi.show', compact('absensi', 'isGuruPiket'));
+        $activeIzinKegiatan = IzinKegiatan::query()
+            ->with('siswa')
+            ->where('kelas_id', $absensi->kelas_id)
+            ->where('is_active', true)
+            ->whereDate('tanggal_mulai', '<=', $absensi->tanggal)
+            ->whereDate('tanggal_selesai', '>=', $absensi->tanggal)
+            ->get()
+            ->groupBy('siswa_id');
+
+        return view('absensi.show', compact('absensi', 'isGuruPiket', 'activeIzinKegiatan'));
     }
 
     private function canEditPastAttendance($user): bool
@@ -2295,6 +3094,92 @@ class AbsensiController extends Controller
         return Carbon::parse($date)->startOfDay()->lt(Carbon::today());
     }
 
+    public function storeIzinKegiatan(Request $request, $absensiId)
+    {
+        $user = auth()->user();
+        if (! $user || empty($user->guru_id)) {
+            abort(403, 'Akses ditolak. Hanya guru yang dapat membuat izin kegiatan.');
+        }
+
+        $absensi = AbsensiKelas::findOrFail($absensiId);
+        $validated = $request->validate([
+            'siswa_ids' => 'required|array',
+            'siswa_ids.*' => 'exists:siswa,id',
+            'jenis_kegiatan' => 'required|string|in:internal,external,dispensasi,keterangan',
+            'keterangan_kegiatan' => 'nullable|string|max:255',
+            'tanggal_mulai' => 'required|date',
+            'tanggal_selesai' => 'required|date|after_or_equal:tanggal_mulai',
+        ]);
+
+        $siswaIds = collect($validated['siswa_ids'])->filter(fn ($id) => (int) $id > 0)->all();
+        $students = Siswa::whereIn('id', $siswaIds)->where('kelas_id', $absensi->kelas_id)->get();
+
+        if ($students->count() !== count($siswaIds)) {
+            return redirect()->back()->withErrors(['error' => 'Beberapa siswa tidak ditemukan di kelas absensi ini.']);
+        }
+
+        DB::beginTransaction();
+        try {
+            foreach ($students as $siswa) {
+                IzinKegiatan::updateOrCreate(
+                    [
+                        'kelas_id' => $absensi->kelas_id,
+                        'siswa_id' => $siswa->id,
+                        'tanggal_mulai' => Carbon::parse($validated['tanggal_mulai'])->toDateString(),
+                        'tanggal_selesai' => Carbon::parse($validated['tanggal_selesai'])->toDateString(),
+                    ],
+                    [
+                        'jenis_kegiatan' => $validated['jenis_kegiatan'],
+                        'keterangan_kegiatan' => $validated['keterangan_kegiatan'],
+                        'is_active' => true,
+                        'created_by' => $user->id,
+                    ]
+                );
+
+                $startDate = Carbon::parse($validated['tanggal_mulai'])->startOfDay();
+                $endDate = Carbon::parse($validated['tanggal_selesai'])->startOfDay();
+                $loopDate = $startDate->copy();
+
+                while ($loopDate->lte($endDate)) {
+                    $attendanceRecords = AbsensiKelas::query()
+                        ->where('kelas_id', $absensi->kelas_id)
+                        ->whereDate('tanggal', $loopDate->toDateString())
+                        ->get();
+
+                    foreach ($attendanceRecords as $attendanceRecordItem) {
+                        $attendanceRecord = AbsensiSiswa::where('absensi_kelas_id', $attendanceRecordItem->id)
+                            ->where('siswa_id', $siswa->id)
+                            ->first();
+
+                        $payload = [
+                            'status' => 'hadir',
+                            'keterangan' => $validated['keterangan_kegiatan'] ?? ($validated['jenis_kegiatan'] === 'dispensasi' ? 'Dispensasi kegiatan' : 'Izin kegiatan'),
+                            'updated_by' => $user->id,
+                        ];
+
+                        if ($attendanceRecord) {
+                            $attendanceRecord->update($payload);
+                        } else {
+                            AbsensiSiswa::create(array_merge($payload, [
+                                'absensi_kelas_id' => $attendanceRecordItem->id,
+                                'siswa_id' => $siswa->id,
+                            ]));
+                        }
+                    }
+
+                    $loopDate->addDay();
+                }
+            }
+
+            DB::commit();
+            return redirect()->route('absensi.show', $absensi->id)
+                ->with('success', 'Izin kegiatan berhasil disimpan.');
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return redirect()->back()->withErrors(['error' => 'Gagal menyimpan izin kegiatan: ' . $e->getMessage()]);
+        }
+    }
+
     public function updateSiswaStatus(Request $request, $absensiId, $siswaId)
     {
         $user = auth()->user();
@@ -2323,6 +3208,18 @@ class AbsensiController extends Controller
         $absensi = AbsensiKelas::findOrFail($absensiId);
         if (! $this->canModifyStudentAttendanceStatus($user, $absensi->tanggal, $isGuruPiket)) {
             abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk mengubah status absensi ini.');
+        }
+
+        $hasActiveIzinKegiatan = IzinKegiatan::query()
+            ->where('kelas_id', $absensi->kelas_id)
+            ->where('siswa_id', $siswaId)
+            ->where('is_active', true)
+            ->whereDate('tanggal_mulai', '<=', $absensi->tanggal)
+            ->whereDate('tanggal_selesai', '>=', $absensi->tanggal)
+            ->exists();
+
+        if ($hasActiveIzinKegiatan && ! $user->hasAnyRole(['Admin', 'Kepala Sekolah'])) {
+            abort(403, 'Status siswa ini dikunci karena sedang dalam masa izin kegiatan.');
         }
 
         $validated = $request->validate([
@@ -2602,7 +3499,16 @@ class AbsensiController extends Controller
         try {
             DB::beginTransaction();
 
-            $deletedSiswa = AbsensiSiswa::whereIn('absensi_kelas_id', $absensiIds)->count();
+            $attendanceRecords = AbsensiSiswa::whereIn('absensi_kelas_id', $absensiIds)->get();
+            $deletedSiswa = $attendanceRecords->count();
+            $attendanceRecords->each(function (AbsensiSiswa $attendance) {
+                app(\App\Services\AttendanceChangeLog::class)->recordModelChange(
+                    $attendance,
+                    'hapus',
+                    $attendance->getAttributes(),
+                    []
+                );
+            });
             AbsensiSiswa::whereIn('absensi_kelas_id', $absensiIds)->delete();
 
             if (Schema::hasTable('laporan_siswa_guru') && Schema::hasColumn('laporan_siswa_guru', 'absensi_kelas_id')) {
@@ -2647,7 +3553,7 @@ class AbsensiController extends Controller
             }
 
             $siswa = \App\Models\Siswa::with(['user' => function ($query) {
-                    $query->select('id', 'siswa_id', 'foto');
+                    $query->select('id', 'siswa_id', 'foto', 'status_foto');
                 }])
                 ->where('kelas_id', $kelasId)
                 ->where('status_aktif', 1)
@@ -2667,6 +3573,8 @@ class AbsensiController extends Controller
                         $fotoUrl = str_contains($fotoPath, '://')
                             ? $fotoPath
                             : \Storage::disk('public')->url($fotoPath);
+                    } elseif ($siswa->user?->status_foto === 'tidak_layak') {
+                        $fotoUrl = asset('images/default-avatar-' . ($siswa->jenis_kelamin === 'P' ? 'female' : 'male') . '.svg');
                     }
 
                     return [
@@ -2682,28 +3590,31 @@ class AbsensiController extends Controller
 
             $existing = [];
             if ($tanggal && $loadExisting) {
-                // find existing absensi_kelas for this kelas and tanggal
-                $absensiKelas = AbsensiKelas::with(['absensiSiswa', 'jamBelajar', 'guru'])
-                    ->where('kelas_id', $kelasId)
-                    ->whereDate('tanggal', $tanggal)
-                    ->get();
+                $cacheKey = $this->buildExistingAbsensiCacheKey($kelasId, $tanggal);
+                $existing = $this->rememberExistingAbsensiCache($cacheKey, 900, function () use ($kelasId, $tanggal) {
+                    $result = [];
+                    $absensiKelas = AbsensiKelas::with(['absensiSiswa', 'jamBelajar', 'guru'])
+                        ->where('kelas_id', $kelasId)
+                        ->whereDate('tanggal', $tanggal)
+                        ->get();
 
-                foreach ($absensiKelas as $ak) {
-                    $jamId = $ak->jam_belajar_id;
-                    $existing[$jamId] = [
-                        'absensi_kelas_id' => $ak->id,
-                        'guru_id' => $ak->guru_id,
-                        'guru_name' => $ak->guru->nama ?? null,
-                        'jam_urutan' => $ak->jamBelajar->urutan ?? null,
-                        'statuses' => [],
-                    ];
-                    foreach ($ak->absensiSiswa as $asw) {
-                        $existing[$jamId]['statuses'][$asw->siswa_id] = $asw->status;
+                    foreach ($absensiKelas as $ak) {
+                        $jamId = $ak->jam_belajar_id;
+                        $result[$jamId] = [
+                            'absensi_kelas_id' => $ak->id,
+                            'guru_id' => $ak->guru_id,
+                            'guru_name' => $ak->guru->nama ?? null,
+                            'jam_urutan' => $ak->jamBelajar->urutan ?? null,
+                            'statuses' => [],
+                        ];
+                        foreach ($ak->absensiSiswa as $asw) {
+                            $result[$jamId]['statuses'][$asw->siswa_id] = $asw->status;
+                        }
                     }
-                }
 
-                // If the requester is Guru Piket (or Admin/Kepala), include a daily aggregated
-                // snapshot so piket view can prefill statuses from combined class absensi.
+                    return $result;
+                });
+
                 try {
                     $user = auth()->user();
                     $isAdminOrKepala = $user ? $user->hasAnyRole(['Admin', 'Kepala Sekolah']) : false;
@@ -2720,21 +3631,7 @@ class AbsensiController extends Controller
                     }
 
                     if ($isGuruPiket || $isAdminOrKepala) {
-                        // build aggregated daily status per siswa using existing absensi entries
-                        $dailyRows = $this->getDailyStudentReportRows($tanggal, $kelasId, DB::table('tahun_ajaran')->where('is_active',1)->first(), DB::table('semester')->where('is_active',1)->first());
-                        $dailyStatuses = [];
-                        foreach ($dailyRows as $dr) {
-                            // map status labels to normalized values
-                            $norm = strtolower((string) $dr->status);
-                            if ($norm === 'hadir') $norm = 'hadir';
-                            elseif (in_array($norm, ['terlambat','telat'], true)) $norm = 'terlambat';
-                            elseif ($norm === 'sakit') $norm = 'sakit';
-                            elseif (in_array($norm, ['izin','ijin'], true)) $norm = 'izin';
-                            else $norm = 'alpa';
-                            $dailyStatuses[$dr->siswa_id] = $norm;
-                        }
-
-                        // insert with a special key so front-end can prefer this (jam_urutan = 0)
+                        $dailyStatuses = $this->buildDailyExistingStatuses($existing);
                         $existing['daily'] = [
                             'absensi_kelas_id' => null,
                             'guru_id' => null,
@@ -2748,10 +3645,29 @@ class AbsensiController extends Controller
                 }
             }
 
+            $activeIzinList = [];
+            if ($tanggal) {
+                $activeIzinList = IzinKegiatan::where('kelas_id', $kelasId)
+                    ->where('is_active', true)
+                    ->whereDate('tanggal_mulai', '<=', $tanggal)
+                    ->whereDate('tanggal_selesai', '>=', $tanggal)
+                    ->get()
+                    ->keyBy('siswa_id');
+            }
+
             return response()->json([
                 'siswa' => $siswa,
                 'count' => $siswa->count(),
                 'existing_absensi' => $existing,
+                'active_izin_kegiatan' => $activeIzinList->map(function ($izin) {
+                    return [
+                        'id' => $izin->id,
+                        'jenis_kegiatan' => $izin->jenis_kegiatan,
+                        'keterangan_kegiatan' => $izin->keterangan_kegiatan,
+                        'tanggal_mulai' => $izin->tanggal_mulai,
+                        'tanggal_selesai' => $izin->tanggal_selesai,
+                    ];
+                }),
             ]);
         } catch (\Exception $e) {
             return response()->json([
@@ -2842,7 +3758,7 @@ class AbsensiController extends Controller
             ->leftJoin('guru', 'guru.id', '=', 'absensi_kelas.guru_id')
             ->where('kelas.guru_bk_id', $guruId)
             ->whereDate('absensi_kelas.tanggal', $selectedTanggal)
-            ->whereIn(DB::raw('LOWER(absensi_siswa.status)'), ['terlambat', 'telat', 'alpa', 'alpha', 'alfa', 'absen'])
+            ->whereIn(DB::raw('LOWER(absensi_siswa.status)'), ['terlambat', 'telat', 'alpa', 'alpha', 'alfa', 'absen', 'sakit', 'izin', 'ijin', 'hadir'])
             ->select(
                 'absensi_kelas.id as absensi_kelas_id',
                 'absensi_kelas.tanggal',
@@ -2857,6 +3773,48 @@ class AbsensiController extends Controller
             ->orderBy('kelas.nama_kelas')
             ->orderBy('siswa.nama')
             ->get();
+    }
+
+    private function buildBkAttendanceStats($rows)
+    {
+        $normalizedRows = collect($rows)->filter(function ($row) {
+            return !empty($row->siswa_id) && !empty($row->status);
+        });
+
+        $stats = [
+            'hadir' => 0,
+            'sakit' => 0,
+            'izin' => 0,
+            'terlambat' => 0,
+            'tidak_hadir' => 0,
+        ];
+
+        foreach ($normalizedRows as $row) {
+            $status = strtolower((string) $row->status);
+            $siswaId = (int) $row->siswa_id;
+
+            if ($status === 'hadir') {
+                $stats['hadir'] += 1;
+            } elseif (in_array($status, ['sakit'], true)) {
+                $stats['sakit'] += 1;
+            } elseif (in_array($status, ['izin', 'ijin'], true)) {
+                $stats['izin'] += 1;
+            } elseif (in_array($status, ['terlambat', 'telat'], true)) {
+                $stats['terlambat'] += 1;
+            } elseif (in_array($status, ['alpa', 'alpha', 'alfa', 'absen', 'tidak_hadir'], true)) {
+                $stats['tidak_hadir'] += 1;
+            }
+        }
+
+        $uniqueCounts = [
+            'hadir' => $normalizedRows->filter(fn ($row) => strtolower((string) $row->status) === 'hadir')->unique('siswa_id')->count(),
+            'sakit' => $normalizedRows->filter(fn ($row) => in_array(strtolower((string) $row->status), ['sakit'], true))->unique('siswa_id')->count(),
+            'izin' => $normalizedRows->filter(fn ($row) => in_array(strtolower((string) $row->status), ['izin', 'ijin'], true))->unique('siswa_id')->count(),
+            'terlambat' => $normalizedRows->filter(fn ($row) => in_array(strtolower((string) $row->status), ['terlambat', 'telat'], true))->unique('siswa_id')->count(),
+            'tidak_hadir' => $normalizedRows->filter(fn ($row) => in_array(strtolower((string) $row->status), ['alpa', 'alpha', 'alfa', 'absen', 'tidak_hadir'], true))->unique('siswa_id')->count(),
+        ];
+
+        return $uniqueCounts;
     }
 
     private function getDailyStudentReportRows(string $selectedTanggal, $kelasId, $tahun, $semester, $guruId = null)
@@ -2941,11 +3899,11 @@ class AbsensiController extends Controller
                     DB::raw("GROUP_CONCAT(DISTINCT COALESCE(g.nama, '-') ORDER BY g.nama SEPARATOR ', ') as nama_guru"),
                     DB::raw("MAX(NULLIF(abs_s.keterangan, '')) as keterangan"),
                     DB::raw("MAX(CASE
-                        WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 5
-                        WHEN LOWER(abs_s.status) = 'sakit' THEN 4
+                        WHEN LOWER(abs_s.status) = 'hadir' THEN 5
+                        WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 4
                         WHEN LOWER(abs_s.status) IN ('izin','ijin') THEN 3
-                        WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 2
-                        WHEN LOWER(abs_s.status) = 'hadir' THEN 1
+                        WHEN LOWER(abs_s.status) = 'sakit' THEN 2
+                        WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 1
                         ELSE 0
                     END) as status_rank")
                 )
@@ -2971,11 +3929,11 @@ class AbsensiController extends Controller
                     'daily_siswa.nisn',
                     DB::raw("COALESCE(daily_siswa.nama_guru, '-') as nama_guru"),
                     DB::raw("CASE
-                        WHEN daily_siswa.status_rank = 5 THEN 'Absen'
-                        WHEN daily_siswa.status_rank = 4 THEN 'Sakit'
+                        WHEN daily_siswa.status_rank = 5 THEN 'Hadir'
+                        WHEN daily_siswa.status_rank = 4 THEN 'Terlambat'
                         WHEN daily_siswa.status_rank = 3 THEN 'Izin'
-                        WHEN daily_siswa.status_rank = 2 THEN 'Terlambat'
-                        WHEN daily_siswa.status_rank = 1 THEN 'Hadir'
+                        WHEN daily_siswa.status_rank = 2 THEN 'Sakit'
+                        WHEN daily_siswa.status_rank = 1 THEN 'Absen'
                         ELSE '-'
                     END as status"),
                     DB::raw("COALESCE(daily_siswa.keterangan, '-') as keterangan")
@@ -3098,12 +4056,12 @@ class AbsensiController extends Controller
                 'abs_k.kelas_id',
                 'abs_s.siswa_id',
                 DB::raw('DATE(abs_k.tanggal) as tanggal'),
-                DB::raw("MAX(CASE
-                    WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 5
-                    WHEN LOWER(abs_s.status) = 'sakit' THEN 4
+                    DB::raw("MAX(CASE
+                    WHEN LOWER(abs_s.status) = 'hadir' THEN 5
+                    WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 4
                     WHEN LOWER(abs_s.status) IN ('izin','ijin') THEN 3
-                    WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 2
-                    WHEN LOWER(abs_s.status) = 'hadir' THEN 1
+                    WHEN LOWER(abs_s.status) = 'sakit' THEN 2
+                    WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 1
                     ELSE 0
                 END) as status_rank")
             )
@@ -3114,11 +4072,11 @@ class AbsensiController extends Controller
             ->select(
                 'daily_siswa.kelas_id',
                 DB::raw('COUNT(*) as total_siswa_harian'),
-                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 1 THEN 1 ELSE 0 END) as total_hadir'),
-                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 2 THEN 1 ELSE 0 END) as total_terlambat'),
+                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 5 THEN 1 ELSE 0 END) as total_hadir'),
+                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 4 THEN 1 ELSE 0 END) as total_terlambat'),
                 DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 3 THEN 1 ELSE 0 END) as total_izin'),
-                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 4 THEN 1 ELSE 0 END) as total_sakit'),
-                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 5 THEN 1 ELSE 0 END) as total_alpa')
+                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 2 THEN 1 ELSE 0 END) as total_sakit'),
+                DB::raw('SUM(CASE WHEN daily_siswa.status_rank = 1 THEN 1 ELSE 0 END) as total_alpa')
             )
             ->groupBy('daily_siswa.kelas_id')
             ->get();
@@ -3148,7 +4106,7 @@ class AbsensiController extends Controller
         ]);
 
         return $this->rememberStudentReportCache($cacheKey, 900, function () use ($startDate, $endDate, $kelasId, $tahunCond, $semesterCond, $guruId, $distinctDates) {
-            $attendanceQuery = DB::table('absensi_siswa as abs_s')
+            $dailyAttendanceQuery = DB::table('absensi_siswa as abs_s')
                 ->join('absensi_kelas as abs_k', 'abs_s.absensi_kelas_id', '=', 'abs_k.id')
                 ->whereBetween('abs_k.tanggal', [$startDate, $endDate])
                 ->when($kelasId, fn($q) => $q->where('abs_k.kelas_id', $kelasId))
@@ -3157,13 +4115,29 @@ class AbsensiController extends Controller
                 ->when($semesterCond, fn($q) => $q->where('abs_k.semester_id', $semesterCond))
                 ->select(
                     'abs_s.siswa_id',
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) = 'hadir' THEN 1 ELSE 0 END) as hadir_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 1 ELSE 0 END) as terlambat_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) = 'sakit' THEN 1 ELSE 0 END) as sakit_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) IN ('izin','ijin') THEN 1 ELSE 0 END) as izin_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 1 ELSE 0 END) as alpa_count")
+                    DB::raw('DATE(abs_k.tanggal) as tanggal'),
+                    DB::raw("MAX(CASE
+                        WHEN LOWER(abs_s.status) = 'hadir' THEN 5
+                        WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 4
+                        WHEN LOWER(abs_s.status) IN ('izin','ijin') THEN 3
+                        WHEN LOWER(abs_s.status) = 'sakit' THEN 2
+                        WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 1
+                        ELSE 0
+                    END) as status_rank")
                 )
-                ->groupBy('abs_s.siswa_id');
+                ->groupBy('abs_s.siswa_id', DB::raw('DATE(abs_k.tanggal)'));
+
+            $attendanceQuery = DB::query()
+                ->fromSub($dailyAttendanceQuery, 'daily_attendance')
+                ->select(
+                    'daily_attendance.siswa_id',
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 5 THEN 1 ELSE 0 END) as hadir_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 4 THEN 1 ELSE 0 END) as terlambat_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 3 THEN 1 ELSE 0 END) as izin_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 2 THEN 1 ELSE 0 END) as sakit_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 1 THEN 1 ELSE 0 END) as alpa_count")
+                )
+                ->groupBy('daily_attendance.siswa_id');
 
             $attendance = $attendanceQuery->get()->keyBy('siswa_id');
 
@@ -3196,7 +4170,7 @@ class AbsensiController extends Controller
                         'terlambat_count' => (int) $terlambat,
                         'sakit_count' => (int) $sakit,
                         'izin_count' => (int) $izin,
-                        'alfa_count' => (int) $alfa,
+                        'alpa_count' => (int) $alfa,
                         'total_days' => (int) max(1, $distinctDates),
                     ]);
                 }
@@ -3204,14 +4178,10 @@ class AbsensiController extends Controller
                 return $rows;
             }
 
-            $attendanceAll = DB::table('absensi_siswa as abs_s')
-                ->join('absensi_kelas as abs_k', 'abs_s.absensi_kelas_id', '=', 'abs_k.id')
-                ->join('siswa as s', 's.id', '=', 'abs_s.siswa_id')
+            $attendanceAll = DB::query()
+                ->fromSub($dailyAttendanceQuery, 'daily_attendance')
+                ->join('siswa as s', 's.id', '=', 'daily_attendance.siswa_id')
                 ->join('kelas as k', 'k.id', '=', 's.kelas_id')
-                ->whereBetween('abs_k.tanggal', [$startDate, $endDate])
-                ->when($tahunCond, fn($q) => $q->where('abs_k.tahun_ajaran_id', $tahunCond))
-                ->when($semesterCond, fn($q) => $q->where('abs_k.semester_id', $semesterCond))
-                ->when($guruId, fn($q) => $q->where('abs_k.guru_id', $guruId))
                 ->where('s.status_aktif', 1)
                 ->select(
                     's.id as siswa_id',
@@ -3219,11 +4189,11 @@ class AbsensiController extends Controller
                     's.nis',
                     's.nisn',
                     'k.nama_kelas',
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) = 'hadir' THEN 1 ELSE 0 END) as hadir_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) IN ('terlambat','telat') THEN 1 ELSE 0 END) as terlambat_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) = 'sakit' THEN 1 ELSE 0 END) as sakit_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) IN ('izin','ijin') THEN 1 ELSE 0 END) as izin_count"),
-                    DB::raw("SUM(CASE WHEN LOWER(abs_s.status) IN ('alpha','alpa','alfa','absen','tidak_hadir') THEN 1 ELSE 0 END) as alpa_count")
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 5 THEN 1 ELSE 0 END) as hadir_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 4 THEN 1 ELSE 0 END) as terlambat_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 2 THEN 1 ELSE 0 END) as sakit_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 3 THEN 1 ELSE 0 END) as izin_count"),
+                    DB::raw("SUM(CASE WHEN daily_attendance.status_rank = 1 THEN 1 ELSE 0 END) as alpa_count")
                 )
                 ->groupBy('s.id','s.nama','s.nis','s.nisn','k.nama_kelas')
                 ->orderBy('s.nama')
@@ -3278,7 +4248,7 @@ class AbsensiController extends Controller
                     'terlambat_count' => (int) $terlambat,
                     'sakit_count' => (int) $sakit,
                     'izin_count' => (int) $izin,
-                    'alfa_count' => (int) $alfa,
+                    'alpa_count' => (int) $alfa,
                     'total_days' => (int) max(1, $distinctDates),
                 ]);
             }
@@ -3339,12 +4309,91 @@ class AbsensiController extends Controller
 
     private function rememberStudentReportCache(string $cacheKey, int $ttlSeconds, \Closure $callback)
     {
+        try {
+            $store = Cache::getStore();
+            if (method_exists($store, 'supportsTags') && $store->supportsTags()) {
+                return Cache::tags(['absensi_laporan_siswa'])->remember($cacheKey, $ttlSeconds, $callback);
+            }
+
+            return Cache::remember($cacheKey, $ttlSeconds, $callback);
+        } catch (\Throwable $e) {
+            Log::warning('absensi.student_report_cache.unavailable', [
+                'cache_key' => $cacheKey,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $callback();
+        }
+    }
+
+    private function buildExistingAbsensiCacheKey(int $kelasId, string $tanggal): string
+    {
+        return 'absensi:existing:kelas:' . $kelasId . ':tanggal:' . $tanggal;
+    }
+
+    private function rememberExistingAbsensiCache(string $cacheKey, int $ttlSeconds, \Closure $callback)
+    {
         $store = Cache::getStore();
         if (method_exists($store, 'supportsTags') && $store->supportsTags()) {
-            return Cache::tags(['absensi_laporan_siswa'])->remember($cacheKey, $ttlSeconds, $callback);
+            return Cache::tags(['absensi_existing'])->remember($cacheKey, $ttlSeconds, $callback);
         }
 
         return Cache::remember($cacheKey, $ttlSeconds, $callback);
+    }
+
+    private function flushExistingAbsensiCache(int $kelasId, string $tanggal): void
+    {
+        try {
+            $store = Cache::getStore();
+            if (method_exists($store, 'supportsTags') && $store->supportsTags()) {
+                Cache::tags(['absensi_existing'])->flush();
+                return;
+            }
+
+            Cache::forget($this->buildExistingAbsensiCacheKey($kelasId, $tanggal));
+        } catch (\Throwable $e) {
+            Log::warning('absensi.existing_cache.flush_failed', ['kelas_id' => $kelasId, 'tanggal' => $tanggal, 'error' => $e->getMessage()]);
+        }
+    }
+
+    private function buildDailyExistingStatuses(array $existingPerJam): array
+    {
+        $dailyStatuses = [];
+        foreach ($existingPerJam as $entry) {
+            if (!isset($entry['statuses']) || !is_array($entry['statuses'])) {
+                continue;
+            }
+            foreach ($entry['statuses'] as $siswaId => $status) {
+                $norm = strtolower(trim((string) $status));
+                if ($norm === '') {
+                    continue;
+                }
+                if (!isset($dailyStatuses[$siswaId])) {
+                    $dailyStatuses[$siswaId] = $norm;
+                    continue;
+                }
+                $current = $dailyStatuses[$siswaId];
+                $dailyStatuses[$siswaId] = $this->pickWorstAttendanceStatus($current, $norm);
+            }
+        }
+
+        return $dailyStatuses;
+    }
+
+    private function pickWorstAttendanceStatus(string $a, string $b): string
+    {
+        $rank = [
+            'hadir' => 1,
+            'terlambat' => 2,
+            'sakit' => 3,
+            'izin' => 4,
+            'alpa' => 5,
+        ];
+
+        $aNorm = array_key_exists($a, $rank) ? $a : 'alpa';
+        $bNorm = array_key_exists($b, $rank) ? $b : 'alpa';
+
+        return $rank[$aNorm] >= $rank[$bNorm] ? $aNorm : $bNorm;
     }
 
     private function generateVerificationCode(string $guruKode = null): string
@@ -3352,6 +4401,28 @@ class AbsensiController extends Controller
         $prefix = strtoupper(trim($guruKode ?? '')) ?: 'GURU';
         $random = strtoupper(Str::random(3));
         return $prefix . $random;
+    }
+
+    private function buildVerificationRecordValues(string $code, Carbon $expiresAtUtc, array $validated): array
+    {
+        $values = [
+            'kode' => $code,
+            'expires_at' => $expiresAtUtc,
+        ];
+
+        if ($this->attendanceVerificationSupportsTimeRange()) {
+            $values['valid_from'] = $validated['verification_valid_from'] ?? null;
+            $values['valid_to'] = $validated['verification_valid_to'] ?? null;
+        }
+
+        return $values;
+    }
+
+    private function attendanceVerificationSupportsTimeRange(): bool
+    {
+        return Schema::hasTable('attendance_verification_codes')
+            && Schema::hasColumn('attendance_verification_codes', 'valid_from')
+            && Schema::hasColumn('attendance_verification_codes', 'valid_to');
     }
 
     private function flushStudentReportCache(): void
@@ -3423,6 +4494,7 @@ class AbsensiController extends Controller
             'sakit' => 'Sakit',
             'izin' => 'Izin',
             'alpa', 'alpha', 'absen' => 'Absen',
+            'bolos' => 'Bolos',
             default => null,
         };
     }

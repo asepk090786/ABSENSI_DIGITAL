@@ -11,9 +11,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ asset('vendor/tabler/dist/css/tabler.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('vendor/tabler/dist/css/tabler-vendors.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('vendor/tabler/dist/css/tabler-icons.min.css') }}">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.0.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler-flags.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler-vendors.min.css" rel="stylesheet">
 
     <style>
         :root {
@@ -191,6 +192,70 @@
             transform: translateY(0);
         }
 
+        .qr-login-section {
+            margin: 0 0 1.5rem 0;
+            padding: 0;
+            border-top: none;
+            text-align: center;
+        }
+        .qr-divider {
+            text-align: center;
+            margin: 1.2rem 0;
+            position: relative;
+        }
+        .qr-divider::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: #e2e8f0;
+            z-index: 1;
+        }
+        .qr-divider span {
+            background: #fff;
+            padding: 0 0.75rem;
+            position: relative;
+            z-index: 2;
+            color: #cbd5e1;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        .btn-qr-login {
+            width: 100%;
+            padding: 0.6rem;
+            border-radius: 0.6rem;
+            border: 1.5px solid var(--primary);
+            background: #fff;
+            color: var(--primary);
+            font-weight: 600;
+            font-size: 0.85rem;
+            font-family: var(--font);
+            cursor: pointer;
+        }
+        .btn-qr-login:hover {
+            background: var(--primary-light);
+        }
+        .qr-scanner-panel {
+            display: none;
+            margin-top: 1rem;
+        }
+        .qr-scanner-panel.is-visible {
+            display: block;
+        }
+        #qrReader {
+            overflow: hidden;
+            width: 100%;
+            border: 1px solid #dbe4f0;
+            border-radius: 0.6rem;
+        }
+        .qr-scanner-status {
+            margin: 0.6rem 0 0;
+            color: #64748b;
+            font-size: 0.75rem;
+        }
+
         .login-footer {
             text-align: center;
             margin-top: 1.5rem;
@@ -260,6 +325,23 @@
         </div>
         @endif
 
+        <!-- QR Login Section (Moved to Top) -->
+        <div class="qr-login-section">
+            <button type="button" class="btn-qr-login" id="openQrLogin" style="width: 100%;">
+                <i class="ti ti-qrcode me-2"></i>Login dengan QR Code
+            </button>
+            <div class="qr-scanner-panel" id="qrScannerPanel">
+                <div id="qrReader"></div>
+                <p class="qr-scanner-status" id="qrScannerStatus">Arahkan kamera ke QR code pada kartu login.</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="closeQrLogin">Tutup kamera</button>
+            </div>
+        </div>
+
+        <!-- Divider -->
+        <div class="qr-divider">
+            <span>ATAU GUNAKAN AKUN</span>
+        </div>
+
         <form method="POST" action="{{ route('login.post') }}">
             @csrf
             <div class="form-group">
@@ -303,6 +385,75 @@
     </div>
 </div>
 
-<script src="{{ asset('vendor/tabler/dist/js/tabler.min.js') }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/js/tabler.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const openButton = document.getElementById('openQrLogin');
+        const closeButton = document.getElementById('closeQrLogin');
+        const scannerPanel = document.getElementById('qrScannerPanel');
+        const scannerStatus = document.getElementById('qrScannerStatus');
+        let scanner = null;
+        let scanHandled = false;
+
+        function stopScanner() {
+            if (!scanner) return Promise.resolve();
+
+            return scanner.stop().catch(function () {}).then(function () {
+                scanner.clear();
+                scanner = null;
+            });
+        }
+
+        openButton.addEventListener('click', function () {
+            if (typeof Html5Qrcode === 'undefined') {
+                scannerStatus.textContent = 'Pemindai QR gagal dimuat. Periksa koneksi internet.';
+                scannerPanel.classList.add('is-visible');
+                return;
+            }
+
+            scanHandled = false;
+            scannerPanel.classList.add('is-visible');
+            scannerStatus.textContent = 'Meminta akses kamera...';
+            scanner = new Html5Qrcode('qrReader');
+            scanner.start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: { width: 220, height: 220 } },
+                function (decodedText) {
+                    if (scanHandled) return;
+
+                    let targetUrl;
+                    try {
+                        targetUrl = new URL(decodedText, window.location.origin);
+                    } catch (error) {
+                        scannerStatus.textContent = 'QR code tidak valid.';
+                        return;
+                    }
+
+                    if (targetUrl.origin !== window.location.origin || !targetUrl.pathname.startsWith('/qr-login/')) {
+                        scannerStatus.textContent = 'Gunakan QR code dari kartu login SIMADIS.';
+                        return;
+                    }
+
+                    scanHandled = true;
+                    scannerStatus.textContent = 'QR valid. Mengarahkan ke login...';
+                    stopScanner().then(function () {
+                        window.location.href = targetUrl.href;
+                    });
+                },
+                function () {}
+            ).catch(function () {
+                scannerStatus.textContent = 'Kamera tidak dapat digunakan. Izinkan akses kamera lalu coba lagi.';
+            });
+        });
+
+        closeButton.addEventListener('click', function () {
+            stopScanner().then(function () {
+                scannerPanel.classList.remove('is-visible');
+                scannerStatus.textContent = 'Arahkan kamera ke QR code pada kartu login.';
+            });
+        });
+    });
+</script>
 </body>
 </html>

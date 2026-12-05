@@ -13,6 +13,7 @@ use App\Models\Semester;
 use App\Models\Siswa;
 use App\Models\TahunAjaran;
 use App\Models\User;
+use App\Services\AttendanceChangeLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -116,15 +117,22 @@ class MobileApiController extends Controller
         }
 
         if ($request->hasFile('foto')) {
-            if ($user->foto && Storage::disk('public')->exists($user->foto)) {
-                Storage::disk('public')->delete($user->foto);
-            }
-
+            $oldPhoto = $user->getRawOriginal('foto');
             $data['foto'] = $request->file('foto')->store('user_photos', 'public');
+            if (! $data['foto']) {
+                throw new \RuntimeException('Gagal menyimpan foto profil.');
+            }
+            if ($user->siswa_id) {
+                $data['status_foto'] = 'menunggu';
+            }
         }
 
         if (! empty($data)) {
             $user->update($data);
+        }
+
+        if (! empty($data['foto']) && ! empty($oldPhoto) && $oldPhoto !== $data['foto']) {
+            Storage::disk('public')->delete($oldPhoto);
         }
 
         return response()->json([
@@ -784,12 +792,29 @@ class MobileApiController extends Controller
         }
 
         foreach ($request->students as $item) {
-            AbsensiSiswa::where('id', $item['absensi_siswa_id'])
+            $attendance = AbsensiSiswa::where('id', $item['absensi_siswa_id'])
                 ->where('absensi_kelas_id', $id)
-                ->update([
-                    'status' => $item['status'],
-                    'keterangan' => $item['keterangan'] ?? null,
-                ]);
+                ->first();
+            if (! $attendance) {
+                continue;
+            }
+
+            $before = $attendance->getAttributes();
+            $values = [
+                'status' => $item['status'],
+                'keterangan' => $item['keterangan'] ?? null,
+            ];
+            $updated = AbsensiSiswa::where('id', $attendance->id)
+                ->where('absensi_kelas_id', $id)
+                ->update($values);
+            if ($updated > 0) {
+                app(AttendanceChangeLog::class)->recordModelChange(
+                    $attendance,
+                    'edit',
+                    $before,
+                    array_merge($before, $values)
+                );
+            }
         }
 
         return response()->json(['message' => 'Data absensi berhasil diperbarui.']);
@@ -1006,6 +1031,7 @@ class MobileApiController extends Controller
             'username' => $user->username,
             'email' => $user->email,
             'foto' => $user->foto ? (str_contains($user->foto, '://') ? $user->foto : Storage::disk('public')->url($user->foto)) : null,
+            'status_foto' => $user->siswa_id ? $user->status_foto : null,
             'role' => $user->role?->role_name,
             'roles' => $user->roleNames(),
             'guru_id' => $user->guru_id,
