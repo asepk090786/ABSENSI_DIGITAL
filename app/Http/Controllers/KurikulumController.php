@@ -139,12 +139,10 @@ class KurikulumController extends Controller
         return back()->with('success', 'Mapel dihapus dari struktur.');
     }
 
-    public function export(Request $request)
+    public function export()
     {
-        $tingkat = $request->get('tingkat');
-        $jurusan = $request->get('jurusan');
-        $file = 'kurikulum_' . ($tingkat ?? 'all') . '_' . ($jurusan ?? 'all') . '_' . date('Ymd_His') . '.xlsx';
-        return Excel::download(new KurikulumExport($tingkat, $jurusan), $file);
+        $file = 'kurikulum_all_' . date('Ymd_His') . '.xlsx';
+        return Excel::download(new KurikulumExport(), $file);
     }
 
     public function import(Request $request)

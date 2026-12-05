@@ -20,6 +20,7 @@ class Guru extends Model implements AuthenticatableContract
         'guru_id',
         'nama',
         'nip',
+        'pangkat_golongan',
         'kode_guru',
         'username',
         'password',
@@ -61,5 +62,10 @@ class Guru extends Model implements AuthenticatableContract
     public function kelasBinaanBk()
     {
         return $this->hasMany(Kelas::class, 'guru_bk_id');
+    }
+
+    public function materiPembelajaran()
+    {
+        return $this->hasMany(MateriPembelajaran::class);
     }
 }

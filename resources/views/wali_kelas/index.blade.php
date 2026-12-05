@@ -28,23 +28,23 @@
     @if(session('success'))
         <div class="alert alert-success alert-dismissible fade show" role="alert">
             <i class="ti ti-check-circle me-2"></i>{{ session('success') }}
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            <button type="button" class="close" data-bs-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
         </div>
     @endif
 
     @if(session('error'))
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             <i class="ti ti-alert-circle me-2"></i>{{ session('error') }}
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            <button type="button" class="close" data-bs-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
         </div>
     @endif
 
     <div class="row">
-        <!-- Card Info Kelas -->
+        
         <div class="col-md-3 mb-4">
             <div class="card border-primary">
                 <div class="card-body text-center">
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <i class="ti ti-users" style="font-size: 48px; color: #3b82f6;"></i>
                     </div>
                     <h3 class="mb-0">{{ $jumlahSiswa }}</h3>
@@ -53,11 +53,11 @@
             </div>
         </div>
 
-        <!-- Card Tahun Ajaran -->
+        
         <div class="col-md-3 mb-4">
             <div class="card border-success">
                 <div class="card-body text-center">
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <i class="ti ti-calendar" style="font-size: 48px; color: #10b981;"></i>
                     </div>
                     <h5 class="mb-0">{{ $tahunAjaran->nama_tahun ?? '-' }}</h5>
@@ -66,11 +66,11 @@
             </div>
         </div>
 
-        <!-- Card Semester -->
+        
         <div class="col-md-3 mb-4">
             <div class="card border-warning">
                 <div class="card-body text-center">
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <i class="ti ti-book" style="font-size: 48px; color: #f59e0b;"></i>
                     </div>
                     <h5 class="mb-0">Semester {{ $semester->nama_semester ?? '-' }}</h5>
@@ -79,11 +79,11 @@
             </div>
         </div>
 
-        <!-- Card Wali Kelas -->
+        
         <div class="col-md-3 mb-4">
             <div class="card border-info">
                 <div class="card-body text-center">
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <i class="ti ti-user-check" style="font-size: 48px; color: #06b6d4;"></i>
                     </div>
                     <h6 class="mb-0">{{ $guru->nama ?? '-' }}</h6>
@@ -93,12 +93,12 @@
         </div>
     </div>
 
-    <!-- Menu Quick Access -->
+    
     <div class="row">
         <div class="col-12">
             <div class="card">
                 <div class="card-header bg-light">
-                    <h5 class="card-title mb-0">
+                    <h5 class="card-title fw-semibold m-0">
                         <i class="ti ti-layout-grid me-2"></i>Menu Cepat
                     </h5>
                 </div>
@@ -109,7 +109,7 @@
                                 <div class="card border-primary h-100 hover-card">
                                     <div class="card-body text-center">
                                         <i class="ti ti-users" style="font-size: 48px; color: #3b82f6;"></i>
-                                        <h6 class="mt-3 mb-0">Data Siswa</h6>
+                                        <h6 class="mt-2 mb-0">Data Siswa</h6>
                                         <small class="text-muted">Kelola data siswa kelas binaan</small>
                                     </div>
                                 </div>
@@ -121,8 +121,32 @@
                                 <div class="card border-success h-100 hover-card">
                                     <div class="card-body text-center">
                                         <i class="ti ti-calendar-check" style="font-size: 48px; color: #10b981;"></i>
-                                        <h6 class="mt-3 mb-0">Absensi Kelas</h6>
+                                        <h6 class="mt-2 mb-0">Absensi Kelas</h6>
                                         <small class="text-muted">Lihat rekap absensi siswa</small>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+
+                        <div class="col-md-6 col-lg-3">
+                            <a href="{{ route('absensi.rekap-kelas', ['kelas_id' => $kelasBinaan->id, 'tanggal' => now()->format('Y-m-d')]) }}" class="text-decoration-none">
+                                <div class="card border-info h-100 hover-card">
+                                    <div class="card-body text-center">
+                                        <i class="ti ti-table" style="font-size: 48px; color: #0891b2;"></i>
+                                        <h6 class="mt-2 mb-0">Rekap Per Jam</h6>
+                                        <small class="text-muted">Rekap kehadiran kelas binaan</small>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+
+                        <div class="col-md-6 col-lg-3">
+                            <a href="{{ route('absensi.create', ['kelas_id' => $kelasBinaan->id]) }}" class="text-decoration-none">
+                                <div class="card border-primary h-100 hover-card">
+                                    <div class="card-body text-center">
+                                        <i class="ti ti-pencil" style="font-size: 48px; color: #2563eb;"></i>
+                                        <h6 class="mt-2 mb-0">Input Absensi</h6>
+                                        <small class="text-muted">Absen kelas binaan Anda</small>
                                     </div>
                                 </div>
                             </a>
@@ -133,7 +157,7 @@
                                 <div class="card border-warning h-100 hover-card">
                                     <div class="card-body text-center">
                                         <i class="ti ti-chart-bar" style="font-size: 48px; color: #f59e0b;"></i>
-                                        <h6 class="mt-3 mb-0">Nilai Siswa</h6>
+                                        <h6 class="mt-2 mb-0">Nilai Siswa</h6>
                                         <small class="text-muted">Lihat rekap nilai siswa</small>
                                     </div>
                                 </div>
@@ -145,7 +169,7 @@
                                 <div class="card border-info h-100 hover-card">
                                     <div class="card-body text-center">
                                         <i class="ti ti-book" style="font-size: 48px; color: #06b6d4;"></i>
-                                        <h6 class="mt-3 mb-0">Agenda Kelas</h6>
+                                        <h6 class="mt-2 mb-0">Agenda Kelas</h6>
                                         <small class="text-muted">Lihat agenda pembelajaran</small>
                                     </div>
                                 </div>

@@ -341,14 +341,18 @@
                         <div class="wali-kelas-signature-space"></div>
                         
                         <div class="wali-kelas-nama">
-                            @if($waliKelas)
-                                {{ $waliKelas->nama }}
+                            @if(!$sekolah || $sekolah->shouldShowNamaWaliKelasForUser(auth()->user()))
+                                @if($waliKelas)
+                                    {{ $waliKelas->nama }}
+                                @else
+                                    <span style="color: #999;">(----)</span>
+                                @endif
                             @else
-                                <span style="color: #999;">(----)</span>
+                                {!! optional($sekolah)->wali_kelas_hidden_message ?: '<span style="color: #999;">Nama wali kelas disembunyikan oleh administrator.</span>' !!}
                             @endif
                         </div>
                         <div class="wali-kelas-nip">
-                            @if($waliKelas && $waliKelas->nip)
+                            @if((!$sekolah || $sekolah->shouldShowNamaWaliKelasForUser(auth()->user())) && $waliKelas && $waliKelas->nip)
                                 NIP. {{ $waliKelas->nip }}
                             @endif
                         </div>
