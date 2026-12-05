@@ -6,6 +6,7 @@ use App\Models\Guru;
 use App\Models\KepalaSekolah;
 use App\Models\Role;
 use App\Models\Siswa;
+use App\Models\TenagaPendidikan;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
@@ -92,6 +93,16 @@ class UsersImport implements ToCollection
             }
 
             $role = Role::find($roleId);
+            $tenagaPendidikanId = $this->guessTenagaPendidikanId($role, $name);
+
+            if (
+                $role
+                && in_array($role->role_name, ['Tenaga Pendidikan', 'Kepala Tata Usaha'], true)
+                && ! $tenagaPendidikanId
+            ) {
+                $this->pushError($rowNumber, 'Data tenaga pendidikan dengan nama tersebut tidak ditemukan.');
+                continue;
+            }
 
             $user = User::create([
                 'name' => $name,
@@ -104,6 +115,7 @@ class UsersImport implements ToCollection
                 'guru_id' => $this->guessGuruId($role, $name),
                 'kepala_sekolah_id' => $this->guessKepalaSekolahId($role, $name),
                 'siswa_id' => $this->guessSiswaId($role, $name),
+                'tenaga_pendidikan_id' => $tenagaPendidikanId,
             ]);
 
             if ($user) {
@@ -152,6 +164,17 @@ class UsersImport implements ToCollection
         $siswa = Siswa::whereRaw('LOWER(nama) = ?', [Str::lower($name)])->first();
 
         return $siswa?->id;
+    }
+
+    private function guessTenagaPendidikanId(?Role $role, string $name): ?int
+    {
+        if (! $role || ! in_array($role->role_name, ['Tenaga Pendidikan', 'Kepala Tata Usaha'], true)) {
+            return null;
+        }
+
+        $tenagaPendidikan = TenagaPendidikan::whereRaw('LOWER(nama) = ?', [Str::lower($name)])->first();
+
+        return $tenagaPendidikan?->id;
     }
 
     private function pushError(int $rowNumber, string $message): void

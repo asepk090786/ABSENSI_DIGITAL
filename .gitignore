@@ -2,13 +2,21 @@
 /.env
 /.env.*
 .phpunit.result.cache
-composer.lock
 /vendor/
 
-# Cache & build artifacts
-/bootstrap/cache/*.php
+# Node and frontend
+/node_modules/
+/public/vendor/
 /public/hot
 /public/storage
+/public/js/
+
+# Build artifacts
+/bootstrap/cache/*.php
+/android_app/app/build/
+/android_app/.gradle/
+/simadis_mobile/build/
+/simadis_mobile/android/.gradle/
 
 # Storage runtime files
 /storage/*.key
@@ -17,8 +25,13 @@ composer.lock
 /storage/framework/sessions/
 /storage/framework/testing/
 /storage/framework/views/
+/storage/app/backups/
+/storage/app/settings.json
 /storage/app/public/logos/
 /storage/app/public/user_photos/
+/storage/app/public/certificates/
+/storage/app/public/certificate_templates/
+/storage/app/test_output.jpg
 
 # Keep folder structure
 !/storage/app/public/.gitignore
@@ -34,7 +47,34 @@ composer.lock
 # Logs
 *.log
 
+# SQL dumps and local config
+*.sql
+/android_app/local.properties
+/simadis_mobile/.metadata
+
+# Temporary and local scripts
+tmp_*.php
+test_*.php
+*.local.php
+
+# Editor backups
+*~
+.cache/
 
 # Misc
 .DS_Store
 Thumbs.db
+
+# Local development / production ignore
+/assign_guru_piket.php
+/public/.user.ini
+/resources/views/layouts/backup/
+/public/uploads/
+/public/storage_backup/
+/storage/app/public/pengembangan/
+/storage/app/public/sk_tugas/
+
+# Non-production artifacts left in repo root or public
+/public/Penilaian_Sistem_Absensi.doc
+/template/absene1.sql
+/storage/app/rencana_pembelajaran/docx/

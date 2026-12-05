@@ -158,10 +158,11 @@
         $hideGuruPicker = auth()->user()->hasAnyRole([
             'Guru', 'Guru Mapel', 'Guru Kelas', 'Wali Kelas', 'Guru BK', 'Guru Piket'
         ]);
+        $disableAgendaActions = auth()->user()->hasRole('Siswa') && ! auth()->user()->hasClassPosition();
     @endphp
 
     @if(!$hideGuruPicker && $guruQuickAccess->isNotEmpty())
-    <!-- Menu Akses Cepat - Pilih Guru -->
+    
     <div class="row mb-4">
         <div class="col-12">
             <div class="card border-primary">
@@ -188,12 +189,12 @@
     @endif
 
     @if($selectedGuru && $kelasQuickAccess->isNotEmpty())
-    <!-- Menu Akses Cepat - Kelas untuk Guru Terpilih -->
+    
     <div class="row mb-4">
         <div class="col-12">
             <div class="card">
                 <div class="card-header bg-primary-subtle d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0">
+                    <h5 class="card-title fw-semibold m-0">
                         <i class="ti ti-clock-play me-2"></i>Menu Akses Cepat - {{ $selectedGuru->nama }} (Isi Agenda Kelas)
                     </h5>
                     @if(!$hideGuruPicker)
@@ -266,15 +267,23 @@
                                                 margin-bottom: 0.5rem;">
                                         {{ $tingkatLabel }}
                                     </div>
-                                    <div class="mb-3">
+                                    <div class="mb-2">
                                         <i class="ti ti-book-2" style="font-size: 48px; color: {{ $iconColor }} !important;"></i>
                                     </div>
                                     <h5 class="card-title mb-2" style="font-weight: 700; font-size: 1.25rem;">{{ $kelas->nama_kelas }}</h5>
-                                    @if($kelas->wali_nama)
-                                    <p class="text-muted small mb-3">
-                                        <i class="ti ti-user me-1"></i>{{ $kelas->wali_nama }}
-                                    </p>
+                                    @if(!$sekolah || $sekolah->shouldShowNamaWaliKelasForUser(auth()->user()))
+                                        @if($kelas->wali_nama)
+                                        <p class="text-muted small mb-2">
+                                            <i class="ti ti-user me-1"></i>{{ $kelas->wali_nama }}
+                                        </p>
+                                        @endif
+                                    @else
+                                        <p class="text-muted small mb-2">
+                                            <i class="ti ti-alert-triangle me-1"></i>
+                                            {!! optional($sekolah)->wali_kelas_hidden_message ?: 'Nama wali kelas disembunyikan oleh administrator.' !!}
+                                        </p>
                                     @endif
+                                    @unless($disableAgendaActions)
                                     <a href="{{ route('agenda_kelas.create', ['kelas_id' => $kelas->id, 'jenis_kegiatan' => $filterJenisKegiatan]) }}" 
                                        class="btn btn-sm w-100" 
                                        style="background-color: {{ $btnColor }} !important; 
@@ -285,6 +294,7 @@
                                        onmouseout="this.style.backgroundColor='{{ $btnColor }}'; this.style.borderColor='{{ $btnColor }}';">
                                         <i class="ti ti-edit me-1"></i>Isi Agenda Kelas
                                     </a>
+                                    @endunless
                                     <button type="button" class="btn btn-sm w-100 mt-2 btn-outline-secondary" 
                                             data-bs-toggle="modal" 
                                             data-bs-target="#previewAgendaModal"
@@ -307,22 +317,24 @@
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <div>
-                        <h4 class="card-title mb-0">
+                        <h4 class="card-title fw-semibold m-0">
                             Data Agenda Kelas
                             @if($selectedGuru)
-                                <span class="badge bg-primary ms-2">{{ $selectedGuru->nama }}</span>
+                                <span class="badge bg-primary text-white ms-2">{{ $selectedGuru->nama }}</span>
                             @endif
                         </h4>
                     </div>
+                    @unless($disableAgendaActions)
                     <a href="{{ route('agenda_kelas.create') }}" class="btn btn-primary btn-sm">
                         <i class="ti ti-plus"></i> Tambah Agenda
                     </a>
+                    @endunless
                 </div>
                 <div class="card-body">
                     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
                     @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
 
-                    <form method="GET" action="{{ route('agenda_kelas.index') }}" class="row g-2 mb-3">
+                    <form method="GET" action="{{ route('agenda_kelas.index') }}" class="row g-2 mb-2">
                         @if($filterGuruId)
                             <input type="hidden" name="guru_id" value="{{ $filterGuruId }}">
                         @endif
@@ -346,7 +358,7 @@
                         </div>
                     @else
                         <div class="table-responsive">
-                            <table class="table table-striped table-hover">
+                            <table class="table table-vcenter table-hover table-tabler">
                                 <thead>
                                     <tr>
                                         <th>No</th>
@@ -368,17 +380,18 @@
                                         <td>{{ $it->jamBelajar->jam_mulai ?? '-' }} - {{ $it->jamBelajar->jam_selesai ?? '-' }}</td>
                                         <td>
                                             @if(($it->jenis_kegiatan ?? 'kbm') === 'pengembangan_diri')
-                                                <span class="badge bg-info mb-1">Pengembangan Diri</span><br>
+                                                <span class="badge bg-info text-white mb-1">Pengembangan Diri</span><br>
                                                 <strong>{{ $it->nama_kegiatan ?? '-' }}</strong><br>
                                                 <small>{{ Str::limit(strip_tags($it->kegiatan), 50) }}</small>
                                             @else
-                                                <span class="badge bg-primary mb-1">KBM</span><br>
+                                                <span class="badge bg-primary text-white mb-1">KBM</span><br>
                                                 {{ Str::limit(strip_tags($it->kegiatan), 50) }}
                                             @endif
                                         </td>
                                         <td>
-                                            <div class="btn-group" role="group">
-                                                <a href="{{ route('agenda_kelas.show', $it->id) }}" class="btn btn-sm btn-info" title="Lihat">
+                                            @unless($disableAgendaActions)
+                                        <div class="btn-group" role="group">
+                                                <a href="{{ route('agenda_kelas.show', $it->id) }}" class="btn btn-sm btn-info btn-modern" title="Lihat">
                                                     <i class="ti ti-eye"></i>
                                                 </a>
                                                 <a href="{{ route('agenda_kelas.edit', $it->id) }}" class="btn btn-sm btn-warning" title="Edit">
@@ -392,6 +405,7 @@
                                                     </button>
                                                 </form>
                                             </div>
+                                        @endunless
                                         </td>
                                     </tr>
                                 @endforeach
@@ -405,7 +419,7 @@
     </div>
 </div>
 
-<!-- Modal Preview Agenda -->
+
 <div class="modal fade" id="previewAgendaModal" tabindex="-1" role="dialog" aria-labelledby="previewAgendaLabel" aria-hidden="true">
     <div class="modal-dialog modal-fullscreen-lg-down modal-xl" role="document">
         <div class="modal-content">
@@ -413,13 +427,13 @@
                 <h5 class="modal-title text-white" id="previewAgendaLabel">
                     <i class="ti ti-file-pdf me-2"></i>Preview Agenda Kelas
                 </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="close text-white" data-bs-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
             </div>
             <div class="modal-body p-0" style="height: 600px;">
                 <div id="pdfContainer" class="w-100 h-100">
                     <div class="d-flex justify-content-center align-items-center h-100">
                         <div class="text-center text-muted">
-                            <div class="spinner-border text-primary mb-3" role="status">
+                            <div class="spinner-border text-primary mb-2" role="status">
                                 <span class="visually-hidden">Loading...</span>
                             </div>
                             <p>Memuat preview agenda...</p>
@@ -456,7 +470,7 @@ function loadAgendaPreview(kelasId, guruId = null) {
     pdfContainer.innerHTML = `
         <div class="d-flex justify-content-center align-items-center h-100">
             <div class="text-center text-muted">
-                <div class="spinner-border text-primary mb-3" role="status">
+                <div class="spinner-border text-primary mb-2" role="status">
                     <span class="visually-hidden">Loading...</span>
                 </div>
                 <p>Memuat preview agenda...</p>

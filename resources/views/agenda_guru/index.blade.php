@@ -9,37 +9,34 @@
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <div>
-                        <h4 class="card-title mb-0">
+                        <h4 class="card-title fw-semibold m-0">
                             <i class="ti ti-book-2 me-2"></i>Agenda Mengajar Guru (Jurnal Harian)
                         </h4>
                     </div>
                     <div class="btn-group" role="group">
-                        <a href="{{ route('agenda_kelas.create') }}" class="btn btn-primary btn-sm">
-                            <i class="ti ti-plus"></i> Tambah Agenda Kelas
+                        <a href="{{ route('agenda_guru.create') }}" class="btn btn-primary btn-sm">
+                            <i class="ti ti-plus"></i> Tambah Agenda Guru
                         </a>
-                        <a href="{{ route('agenda_kelas.create', ['jenis_kegiatan' => 'pengembangan_diri']) }}" class="btn btn-warning btn-sm">
-                            <i class="ti ti-notes"></i> Tambah Kegiatan
-                        </a>
-                        <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#filterModal">
+                        <button type="button" class="btn btn-sm btn-success btn-modern" data-bs-toggle="modal" data-bs-target="#filterModal">
                             <i class="ti ti-calendar"></i> Filter Bulan
                         </button>
-                        <a href="{{ route('agenda_guru.export', ['bulan' => $bulan, 'tahun' => $tahunFilter]) }}" class="btn btn-info btn-sm">
+                        <a href="{{ route('agenda_guru.export', ['bulan' => $bulan, 'tahun' => $tahunFilter]) }}" class="btn btn-sm btn-info btn-modern">
                             <i class="ti ti-file-pdf"></i> Export PDF
                         </a>
                     </div>
                 </div>
                 <div class="card-body">
-                    @if(session('success'))<div class="alert alert-success alert-dismissible fade show"><i class="ti ti-check me-2"></i>{{ session('success') }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>@endif
-                    @if(session('error'))<div class="alert alert-danger alert-dismissible fade show"><i class="ti ti-alert-circle me-2"></i>{{ session('error') }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>@endif
+                    @if(session('success'))<div class="alert alert-success alert-dismissible fade show"><i class="ti ti-check me-2"></i>{{ session('success') }}<button type="button" class="close" data-bs-dismiss="alert"><span aria-hidden="true">&times;</span></button></div>@endif
+                    @if(session('error'))<div class="alert alert-danger alert-dismissible fade show"><i class="ti ti-alert-circle me-2"></i>{{ session('error') }}<button type="button" class="close" data-bs-dismiss="alert"><span aria-hidden="true">&times;</span></button></div>@endif
 
-                    <!-- Selected Month/Year Display -->
-                    <div class="mb-3">
+                    
+                    <div class="mb-2">
                         <h5 class="text-muted">
                             <span class="badge bg-primary">{{ $monthName[$bulan] }} {{ $tahunFilter }}</span>
                         </h5>
                     </div>
 
-                    <!-- Agenda Table/Journal-->
+                    
                     @if($agendaList->isEmpty())
                         <div class="alert alert-info">
                             <i class="ti ti-info-circle"></i> Belum ada agenda untuk bulan {{ $monthName[$bulan] }} {{ $tahunFilter }}.
@@ -74,16 +71,15 @@
                                         <td><strong>{{ $dateStr }}</strong></td>
                                         <td class="text-center">
                                             @if($item->jamBelajar)
-                                                {{ $item->jamBelajar->jam_mulai }}<br>
-                                                <small class="text-muted">s/d {{ $item->jamBelajar->jam_selesai }}</small>
+                                                @if(!empty($item->jamBelajar->urutan))
+                                                    <div class="fw-semibold">Jam Ke-{{ $item->jamBelajar->urutan }}</div>
+                                                @endif
+                                                <div>{{ $item->jamBelajar->jam_mulai }} <small class="text-muted">s/d {{ $item->jamBelajar->jam_selesai }}</small></div>
                                             @else
                                                 -
                                             @endif
                                         </td>
                                         <td>
-                                            @if($item->kelas)
-                                                <span class="badge bg-primary me-1">{{ $item->kelas->nama_kelas }}</span>
-                                            @endif
                                             <strong>{{ Str::limit(strip_tags($item->kegiatan), 100) }}</strong>
                                             @php
                                                 $absensiSummary = $item->getAbsensiSummary();
@@ -97,13 +93,10 @@
                                         </td>
                                         <td>
                                             <div class="btn-group btn-group-sm" role="group">
-                                                <a href="{{ route('agenda_kelas.show', $item->id) }}" class="btn btn-info" title="Lihat">
-                                                    <i class="ti ti-eye"></i>
-                                                </a>
-                                                <a href="{{ route('agenda_kelas.edit', $item->id) }}" class="btn btn-warning" title="Edit">
+                                                <a href="{{ route('agenda_guru.edit', $item->id) }}" class="btn btn-warning" title="Edit">
                                                     <i class="ti ti-edit"></i>
                                                 </a>
-                                                <form action="{{ route('agenda_kelas.destroy', $item->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Yakin ingin menghapus agenda ini?')">
+                                                <form action="{{ route('agenda_guru.destroy', $item->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Yakin ingin menghapus agenda ini?')">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" class="btn btn-danger" title="Hapus">
@@ -118,7 +111,7 @@
                             </table>
                         </div>
 
-                        <!-- Summary -->
+                        
                         <div class="row mt-4">
                             <div class="col-md-4">
                                 <div class="card border-primary">
@@ -152,17 +145,17 @@
     </div>
 </div>
 
-<!-- Filter Modal -->
+
 <div class="modal fade" id="filterModal" tabindex="-1" role="dialog">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">Pilih Bulan dan Tahun</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
             </div>
             <form action="{{ route('agenda_guru.index') }}" method="GET">
                 <div class="modal-body">
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <label class="form-label">Bulan</label>
                         <select class="form-select" name="bulan" required>
                             @php
@@ -175,7 +168,7 @@
                             @endfor
                         </select>
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <label class="form-label">Tahun</label>
                         <select class="form-select" name="tahun" required>
                             @for($y = now()->year - 2; $y <= now()->year + 1; $y++)

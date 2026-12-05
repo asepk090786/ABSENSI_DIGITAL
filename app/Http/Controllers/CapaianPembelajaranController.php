@@ -8,21 +8,24 @@ use App\Exports\CapaianPembelajaranTemplateExport;
 use App\Imports\CapaianPembelajaranImport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 
 class CapaianPembelajaranController extends Controller
 {
-    private function isGuruMapel(): bool
+    private function isTeacherUser(): bool
     {
-        return auth()->check() && auth()->user()->hasRole('Guru Mapel');
+        $user = auth()->user();
+        return $user && ! $user->hasAnyRole(['Admin', 'Kepala Sekolah']) && ! empty($user->guru_id);
     }
 
     private function scopedCapaianQuery()
     {
         $query = CapaianPembelajaran::query();
+        $user = auth()->user();
 
-        if ($this->isGuruMapel() && Schema::hasColumn('capaian_pembelajarans', 'user_id')) {
-            $query->where('user_id', auth()->id());
+        if ($user && ! $user->hasAnyRole(['Admin', 'Kepala Sekolah']) && ! empty($user->guru_id)) {
+            $query->where('user_id', $user->id);
         }
 
         return $query;
@@ -50,7 +53,7 @@ class CapaianPembelajaranController extends Controller
 
     public function update(Request $request, CapaianPembelajaran $capaianPembelajaran)
     {
-        if ($this->isGuruMapel() && Schema::hasColumn('capaian_pembelajarans', 'user_id') && $capaianPembelajaran->user_id !== auth()->id()) {
+        if ($this->isTeacherUser() && Schema::hasColumn('capaian_pembelajarans', 'user_id') && ! empty($capaianPembelajaran->user_id) && $capaianPembelajaran->user_id !== auth()->id()) {
             abort(403, 'Anda tidak diizinkan mengubah CP milik guru lain.');
         }
 
@@ -70,8 +73,28 @@ class CapaianPembelajaranController extends Controller
 
     public function destroy(CapaianPembelajaran $capaianPembelajaran)
     {
-        if ($this->isGuruMapel() && Schema::hasColumn('capaian_pembelajarans', 'user_id') && $capaianPembelajaran->user_id !== auth()->id()) {
+        if ($this->isTeacherUser() && Schema::hasColumn('capaian_pembelajarans', 'user_id') && ! empty($capaianPembelajaran->user_id) && $capaianPembelajaran->user_id !== auth()->id()) {
             abort(403, 'Anda tidak diizinkan menghapus CP milik guru lain.');
+        }
+
+        $komponenIds = DB::table('komponen_nilai')
+            ->where('capaian_pembelajaran_id', $capaianPembelajaran->id)
+            ->pluck('id');
+
+        if ($komponenIds->isNotEmpty()) {
+            $usedInNilai = DB::table('nilai_harian')
+                ->whereIn('komponen_id', $komponenIds)
+                ->exists();
+
+            if ($usedInNilai) {
+                DB::table('komponen_nilai')
+                    ->whereIn('id', $komponenIds)
+                    ->update(['capaian_pembelajaran_id' => null]);
+            } else {
+                DB::table('komponen_nilai')
+                    ->whereIn('id', $komponenIds)
+                    ->delete();
+            }
         }
 
         $capaianPembelajaran->delete();
