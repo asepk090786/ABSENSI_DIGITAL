@@ -104,7 +104,7 @@
                             </span>
                             <h5 class="mb-0">Statistik Kehadiran Siswa Hari Ini</h5>
                         </div>
-                        <span class="badge rounded-pill bg-light border text-dark py-2 px-3">
+                        <span class="badge rounded-pill bg-primary text-white py-2 px-3">
                             <i class="ti ti-calendar me-1"></i>{{ $labelPeriode }}
                         </span>
                     </div>
@@ -123,7 +123,7 @@
                     </div>
                     <div class="col-6">
                         <div class="attendance-item attendance-item-warning">
-                            <div class="attendance-item-icon" style="background-color: #ffc107; color: white;">
+                            <div class="attendance-item-icon" style="background-color: #ffc107; color: #1e293b;">
                                 <i class="ti ti-clock"></i>
                             </div>
                             <div class="attendance-item-content">
@@ -146,22 +146,33 @@
                     <div class="col-6">
                         <div class="attendance-item attendance-item-secondary">
                             <div class="attendance-item-icon bg-secondary text-white rounded-3">
-                                <i class="ti ti-minus"></i>
+                                <i class="ti ti-stethoscope"></i>
                             </div>
                             <div class="attendance-item-content">
-                                <div class="attendance-item-label">Tidak Hadir</div>
+                                <div class="attendance-item-label">Sakit</div>
                                 <div class="attendance-item-value">{{ $statistikKehadiranSiswaHarian->sakit }}</div>
                             </div>
                         </div>
                     </div>
-                    <div class="col-12">
+                    <div class="col-6">
                         <div class="attendance-item attendance-item-danger">
                             <div class="attendance-item-icon bg-danger text-white rounded-3">
                                 <i class="ti ti-alert-circle"></i>
                             </div>
                             <div class="attendance-item-content">
-                                <div class="attendance-item-label">Alpa</div>
+                                <div class="attendance-item-label">Alpa/Tidak Hadir</div>
                                 <div class="attendance-item-value">{{ $statistikKehadiranSiswaHarian->alpa }}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="attendance-item attendance-item-orange">
+                            <div class="attendance-item-icon bg-orange text-white rounded-3" style="background-color: #fd7e14;">
+                                <i class="ti ti-run"></i>
+                            </div>
+                            <div class="attendance-item-content">
+                                <div class="attendance-item-label">Bolos</div>
+                                <div class="attendance-item-value">{{ $statistikKehadiranSiswaHarian->bolos }}</div>
                             </div>
                         </div>
                     </div>
@@ -184,7 +195,7 @@
                             </span>
                             <h5 class="mb-0">Statistik Kehadiran Guru Hari Ini</h5>
                         </div>
-                        <span class="badge rounded-pill bg-light border text-dark py-2 px-3">
+                        <span class="badge rounded-pill bg-primary text-white py-2 px-3">
                             <i class="ti ti-calendar me-1"></i>{{ $labelPeriode }}
                         </span>
                     </div>
@@ -247,10 +258,13 @@
 <div class="row mt-4">
     <div class="col-lg-7">
         <div class="card">
-            <div class="card-header">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2">
                 <h5 class="card-title">Rekap Kehadiran Siswa per Kelas</h5>
-                <div class="text-muted small">Berdasarkan data absensi siswa di periode aktif.</div>
+                <a href="{{ route('absensi.rekap-kelas-keseluruhan', ['tanggal' => $statistikKehadiranSiswaHarian->tanggal]) }}" class="btn btn-outline-primary btn-sm text-nowrap">
+                    <i class="ti ti-table me-1"></i>Rekap Keseluruhan
+                </a>
             </div>
+            <div class="px-3 pt-2 text-muted small">Berdasarkan data absensi siswa di periode aktif.</div>
             <div class="card-body">
                 @if(($rekapKehadiranSiswaPerKelas ?? collect())->isEmpty())
                     <div class="alert alert-warning mb-0">Belum ada data kehadiran siswa per kelas.</div>
@@ -264,7 +278,8 @@
                                     <th class="text-center">Terlambat</th>
                                     <th class="text-center">Izin</th>
                                     <th class="text-center">Sakit</th>
-                                    <th class="text-center">Alpa</th>
+                                    <th class="text-center">Alpa/Tidak Hadir</th>
+                                    <th class="text-center">Bolos</th>
                                     <th class="text-center">Total</th>
                                     <th class="text-end">Aksi</th>
                                 </tr>
@@ -278,8 +293,12 @@
                                     <td class="text-center">{{ $item->izin }}</td>
                                     <td class="text-center">{{ $item->sakit }}</td>
                                     <td class="text-center">{{ $item->alpa }}</td>
+                                    <td class="text-center">{{ $item->bolos }}</td>
                                     <td class="text-center fw-bold">{{ $item->total_entri }}</td>
                                     <td class="text-end">
+                                        <a href="{{ route('absensi.rekap-kelas', ['kelas_id' => $item->kelas_id, 'tanggal' => $statistikKehadiranSiswaHarian->tanggal]) }}" class="btn btn-outline-secondary btn-sm">
+                                            View
+                                        </a>
                                         <a href="{{ route('absensi.create', ['kelas_id' => $item->kelas_id, 'tanggal' => $statistikKehadiranSiswaHarian->tanggal]) }}" class="btn btn-outline-primary btn-sm">
                                             Input/Detail
                                         </a>
@@ -319,14 +338,15 @@
                             <tbody>
                                 @foreach($rekapKehadiranGuruHarian as $item)
                                 <tr>
-                                    <td>{{ \Carbon\Carbon::parse($item->tanggal)->format('d M Y') }}</td>
+                                    @php $tanggalRekapGuru = \Carbon\Carbon::parse($item->tanggal)->toDateString(); @endphp
+                                    <td>{{ \Carbon\Carbon::parse($tanggalRekapGuru)->format('d M Y') }}</td>
                                     <td class="text-center">{{ $item->hadir }}</td>
                                     <td class="text-center">{{ $item->izin }}</td>
                                     <td class="text-center">{{ $item->sakit }}</td>
                                     <td class="text-center">{{ $item->tidak_hadir }}</td>
                                     <td class="text-center fw-bold">{{ $item->total_entri }}</td>
                                     <td class="text-end">
-                                        <a href="{{ route('absensi.index', ['tanggal' => $item->tanggal]) }}" class="btn btn-outline-secondary btn-sm">Lihat</a>
+                                        <a href="{{ route('admin.absensi_guru.index', ['tanggal' => $tanggalRekapGuru]) }}" class="btn btn-outline-secondary btn-sm">Lihat</a>
                                     </td>
                                 </tr>
                                 @endforeach

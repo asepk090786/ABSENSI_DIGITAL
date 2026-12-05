@@ -51,6 +51,20 @@
                             <label class="form-label">Background Template (JPEG/PNG) <span class="text-danger">*</span></label>
                             <input type="file" name="background_image" id="bgInput" class="form-control" accept="image/jpeg,image/png" required>
                         </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Opsi Verifikasi</label>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="include_verification_code" value="1" id="includeVerificationCodeCreate" checked>
+                                <label class="form-check-label small" for="includeVerificationCodeCreate">Tampilkan kode verifikasi pada template</label>
+                            </div>
+                            <div class="form-check mt-1">
+                                <input class="form-check-input" type="checkbox" name="include_verification_qr" value="1" id="includeVerificationQrCreate" checked>
+                                <label class="form-check-label small" for="includeVerificationQrCreate">Tampilkan QR verifikasi terpisah</label>
+                            </div>
+                            <small class="text-muted d-block">Centang untuk menampilkan teks verifikasi dan/atau QR verifikasi secara terpisah.</small>
+                            <button type="button" id="addVerificationTextPlaceholderCreateBtn" class="btn btn-outline-primary btn-sm mt-2">Tempatkan placeholder teks verifikasi</button>
+                            <button type="button" id="addVerificationQrPlaceholderCreateBtn" class="btn btn-outline-secondary btn-sm mt-2 ms-2">Tempatkan placeholder QR verifikasi</button>
+                        </div>
                     </div>
 
                     <input type="hidden" id="placeholderPositions" name="placeholder_positions" value="">
@@ -78,7 +92,7 @@
                                         </div>
                                         <div class="mb-1">
                                             <label class="form-label small mb-0">Ukuran Font</label>
-                                            <input id="propFontSize" type="number" class="form-control form-control-sm" min="8" max="200">
+                                            <input id="propFontSize" type="number" class="form-control form-control-sm" min="1" max="200">
                                         </div>
                                         <div class="mb-1">
                                             <label class="form-label small mb-0">Font</label>
@@ -95,6 +109,12 @@
                                         <div class="mb-1">
                                             <label class="form-label small mb-0">Warna</label>
                                             <input id="propColor" type="color" class="form-control form-control-color">
+                                        </div>
+                                                        <div id="verificationControlsCreate" style="display:none;">
+                                            <div class="mb-1">
+                                                <label class="form-label small mb-0">Ukuran QR (px)</label>
+                                                <input id="propQrSizeCreate" type="number" class="form-control form-control-sm" min="40" max="800">
+                                            </div>
                                         </div>
                                         <div class="row g-1 mb-1">
                                             <div class="col-6">
@@ -128,6 +148,7 @@
 @endsection
 
 @push('js')
+@include('pengembangan.templates.partials.template_preview_renderer')
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -136,10 +157,15 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     var bgInput = document.getElementById('bgInput');
+    var includeVerificationCodeCreate = document.getElementById('includeVerificationCodeCreate');
+    var includeVerificationQrCreate = document.getElementById('includeVerificationQrCreate');
+    var addVerificationTextPlaceholderCreateBtn = document.getElementById('addVerificationTextPlaceholderCreateBtn');
+    var addVerificationQrPlaceholderCreateBtn = document.getElementById('addVerificationQrPlaceholderCreateBtn');
     var form = document.getElementById('templateForm');
     var hiddenPos = document.getElementById('placeholderPositions');
     var propField = document.getElementById('propField');
     var propFontSize = document.getElementById('propFontSize');
+    var propFontFamily = document.getElementById('propFontFamily');
     var propColor = document.getElementById('propColor');
     var propX = document.getElementById('propX');
     var propY = document.getElementById('propY');
@@ -156,28 +182,52 @@ document.addEventListener('DOMContentLoaded', function() {
         name: { label: 'Nama Peserta', x: 450, y: 200, size: 80, color: '#000000' },
         'kegiatan->nama_kegiatan': { label: 'Nama Kegiatan', x: 450, y: 290, size: 48, color: '#000000' },
         'kegiatan->tema_kegiatan': { label: 'Tema Kegiatan', x: 450, y: 350, size: 36, color: '#000000' },
-        barcode: { label: 'Kode Verifikasi', x: 450, y: 480, size: 24, color: '#000000' },
-        nomor_surat: { label: 'Nomor Sertifikat', x: 450, y: 430, size: 28, color: '#000000' },
+        sebagai: { label: 'Sebagai', x: 450, y: 320, size: 22, color: '#000000' },
+        verification_text: { label: 'Kode Verifikasi', x: 450, y: 480, size: 16, color: '#000000' },
+        verification_qr: { label: 'QR Verifikasi', x: 750, y: 480, size: 16, color: '#000000', qr_size: 120 },
+        nomor_surat: { label: 'Nomor Surat', x: 450, y: 430, size: 28, color: '#000000' },
     };
+
+    function getCanvasScaleFactor() {
+        if (!bgImage || !bgImage.width || !bgImage.height) return 1;
+        var imgW = bgImage.width || 1;
+        var imgH = bgImage.height || 1;
+        return Math.min((canvas.width || 900) / imgW, (canvas.height || 600) / imgH);
+    }
 
     function addText(key, opts) {
         var d = defaults[key];
         if (!d) return;
-        var t = new fabric.Text(opts.text || d.label, {
-            name: key, left: opts.x || d.x, top: opts.y || d.y,
-            fontSize: opts.fontSize || d.size, fill: opts.color || d.color,
+        var scale = getCanvasScaleFactor();
+        var previewFontSize = (opts.fontSize || d.size) * scale;
+        var isQr = key === 'verification_qr';
+        var textLabel = isQr ? 'QR' : (opts.text || d.label);
+        var t = new fabric.Text(textLabel, {
+            key: key, name: key, left: opts.x || d.x, top: opts.y || d.y,
+            fontSize: previewFontSize, fill: opts.color || d.color,
             originX: 'center', originY: 'center', fontFamily: opts.fontFamily || 'Arial',
             fontWeight: 'bold', padding: 10, cornerSize: 8,
             transparentCorners: false, cornerColor: '#0d6efd',
             borderColor: '#0d6efd', hasRotatingPoint: false, lockRotation: true,
-            hoverCursor: 'move',
+            stroke: isQr ? '#000000' : undefined,
+            strokeWidth: isQr ? 0.8 : 0,
         });
+        if (key === 'verification_qr') {
+            t.qr_size = (opts.qr_size !== undefined) ? opts.qr_size : d.qr_size;
+            t.text = 'QR';
+        }
         textObjects[key] = t;
         canvas.add(t);
     }
 
     function init() {
         Object.keys(defaults).forEach(function(k) {
+            if (k === 'verification_text' && includeVerificationCodeCreate && !includeVerificationCodeCreate.checked) {
+                return;
+            }
+            if (k === 'verification_qr' && includeVerificationQrCreate && !includeVerificationQrCreate.checked) {
+                return;
+            }
             if (!textObjects[k]) addText(k, {});
         });
         canvas.renderAll();
@@ -185,22 +235,50 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function toJSON() {
         var p = {};
+        var canvasW = canvas.width || 900;
+        var canvasH = canvas.height || 600;
+        var scale = getCanvasScaleFactor();
         Object.keys(textObjects).forEach(function(k) {
             var o = textObjects[k];
             if (!o || !o.canvas) return;
-            p[k] = { x: Math.round(o.left), y: Math.round(o.top), font_size: o.fontSize, color: o.fill, align: 'center' };
+            p[k] = {
+                x_ratio: Math.round((o.left / canvasW) * 1000) / 1000,
+                y_ratio: Math.round((o.top / canvasH) * 1000) / 1000,
+                font_size: Math.max(1, Math.round((o.fontSize || defaults[k].size) / (scale || 1))),
+                color: o.fill,
+                align: 'center'
+            };
+            if (k === 'verification_qr') {
+                p[k].qr_size = o.qr_size || Math.max(80, Math.round((o.fontSize || defaults[k].size) * 4));
+            }
         });
         return JSON.stringify(p);
     }
 
     function showProps(obj) {
-        if (!obj || !obj.name) { propsPanel.style.display = 'none'; noSelection.style.display = ''; return; }
+        var objectKey = obj && (obj.key || obj.name);
+        var qrControls = document.getElementById('verificationControlsCreate');
+        if (!objectKey) {
+            propsPanel.style.display = 'none';
+            noSelection.style.display = '';
+            if (qrControls) qrControls.style.display = 'none';
+            return;
+        }
         updating = true;
         propsPanel.style.display = ''; noSelection.style.display = 'none';
-        propField.value = obj.name; propFontSize.value = obj.fontSize;
+        var scale = getCanvasScaleFactor();
+        propField.value = objectKey;
+        propFontSize.value = Math.max(1, Math.round((obj.fontSize || 24) / (scale || 1)));
         propColor.value = obj.fill; propX.value = Math.round(obj.left);
         propY.value = Math.round(obj.top);
         if (propFontFamily) propFontFamily.value = obj.fontFamily || 'Arial';
+        if (objectKey === 'verification_qr') {
+            if (qrControls) qrControls.style.display = '';
+            var propQrSize = document.getElementById('propQrSizeCreate');
+            if (propQrSize) propQrSize.value = obj.qr_size || Math.max(80, Math.round((obj.fontSize || 24) * 4));
+        } else {
+            if (qrControls) qrControls.style.display = 'none';
+        }
         updating = false;
     }
 
@@ -217,7 +295,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     propFontSize.addEventListener('change', function() {
         var o = canvas.getActiveObject();
-        if (o && o.name) { o.set({ fontSize: parseInt(this.value) || 24 }); canvas.renderAll(); }
+        if (o && (o.key || o.name)) {
+            var scale = getCanvasScaleFactor();
+            o.set({ fontSize: (parseInt(this.value) || 24) * scale });
+            canvas.renderAll();
+        }
     });
     propColor.addEventListener('input', function() {
         var o = canvas.getActiveObject();
@@ -227,6 +309,14 @@ document.addEventListener('DOMContentLoaded', function() {
         propFontFamily.addEventListener('change', function() {
             var o = canvas.getActiveObject();
             if (o && o.name) { o.set({ fontFamily: this.value }); canvas.renderAll(); }
+        });
+    }
+
+    var propQrSizeCreate = document.getElementById('propQrSizeCreate');
+    if (propQrSizeCreate) {
+        propQrSizeCreate.addEventListener('change', function() {
+            var o = canvas.getActiveObject(); if (!o || !(o.key || o.name)) return;
+            o.qr_size = parseInt(this.value) || o.qr_size || 120;
         });
     }
     propX.addEventListener('change', function() {
@@ -294,6 +384,58 @@ document.addEventListener('DOMContentLoaded', function() {
             else if (d.error) { alert(d.error); }
         }).catch(function() { alert('Gagal preview'); });
     });
+
+    if (addVerificationTextPlaceholderCreateBtn) {
+        addVerificationTextPlaceholderCreateBtn.addEventListener('click', function() {
+            if (!includeVerificationCodeCreate || !includeVerificationCodeCreate.checked) {
+                includeVerificationCodeCreate.checked = true;
+            }
+            addVerificationTextPlaceholder();
+        });
+    }
+    if (addVerificationQrPlaceholderCreateBtn) {
+        addVerificationQrPlaceholderCreateBtn.addEventListener('click', function() {
+            if (!includeVerificationQrCreate || !includeVerificationQrCreate.checked) {
+                includeVerificationQrCreate.checked = true;
+            }
+            addVerificationQrPlaceholder();
+        });
+    }
+
+    // Verification placeholder inclusion toggle for create
+    if (includeVerificationCodeCreate) {
+        includeVerificationCodeCreate.addEventListener('change', function() {
+            if (this.checked) {
+                if (!textObjects['verification_text']) {
+                    addText('verification_text', {});
+                    canvas.renderAll();
+                }
+            } else {
+                if (textObjects['verification_text']) {
+                    canvas.remove(textObjects['verification_text']);
+                    delete textObjects['verification_text'];
+                    canvas.renderAll();
+                }
+            }
+        });
+    }
+
+    if (includeVerificationQrCreate) {
+        includeVerificationQrCreate.addEventListener('change', function() {
+            if (this.checked) {
+                if (!textObjects['verification_qr']) {
+                    addText('verification_qr', {});
+                    canvas.renderAll();
+                }
+            } else {
+                if (textObjects['verification_qr']) {
+                    canvas.remove(textObjects['verification_qr']);
+                    delete textObjects['verification_qr'];
+                    canvas.renderAll();
+                }
+            }
+        });
+    }
 
     init();
 });

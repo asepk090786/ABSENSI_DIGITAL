@@ -17,13 +17,14 @@
                 <div class="table-responsive">
                     <table class="table table-sm">
                         <thead>
-                            <tr><th>Semester</th><th>Tahun Ajaran</th><th>Status</th><th>Aksi</th></tr>
+                            <tr><th>Semester</th><th>Tahun Ajaran</th><th>Tanggal Awal</th><th>Status</th><th>Aksi</th></tr>
                         </thead>
                         <tbody>
                         @forelse($semesters as $s)
                             <tr>
                                 <td>{{ $s->nama_semester }}</td>
                                 <td>{{ optional($s->tahunAjaran)->nama_tahun ?? 'N/A' }}</td>
+                                <td>{{ $s->tanggal_mulai?->format('d/m/Y') ?? '-' }}</td>
                                 <td>
                                     @if($s->is_active)
                                         <span class="badge bg-success">Aktif</span>
@@ -55,7 +56,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="4" class="text-center text-muted">Tidak ada semester</td></tr>
+                            <tr><td colspan="5" class="text-center text-muted">Tidak ada semester</td></tr>
                         @endforelse
                         </tbody>
                     </table>

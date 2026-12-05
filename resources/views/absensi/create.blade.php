@@ -26,6 +26,29 @@
         overflow-y: auto;
     }
 
+    /* Toast animation */
+    @keyframes slideInRight {
+        from {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
+
+    @keyframes slideOutRight {
+        from {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        to {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+    }
+
     /* List thumbnail: portrait 2:3 for clearer visibility */
     .student-photo {
         width: 60px; /* 2 */
@@ -232,6 +255,11 @@
                     </div>
                     @endif
 
+                    <!-- Notification Toast Area -->
+                    <div id="verificationNotificationContainer" style="position: fixed; top: 20px; right: 20px; z-index: 9999; max-width: 400px;">
+                        <!-- Toast notifications will be added here -->
+                    </div>
+
                     <form action="{{ route('absensi.store') }}" method="POST" id="formAbsensi">
                         @csrf
 
@@ -275,54 +303,116 @@
                             </div>
 
                             @if(auth()->user()->guru_id && !($isAdminOrKepala ?? false))
+                            @php $attendanceVerificationEnabled = (bool) (new \App\Services\SettingsManager())->get('attendance.verification_enabled', true); @endphp
+                            @if($attendanceVerificationEnabled)
                             <div class="col-md-6">
                                 <div class="form-check form-switch mt-3 pt-2">
-                                    <input class="form-check-input" type="checkbox" id="ambilAbsensiToggle" name="ambil_absensi_dari_kelas" value="1" {{ old('ambil_absensi_dari_kelas') ? 'checked' : '' }}>
-                                    <label class="form-check-label" for="ambilAbsensiToggle">
-                                        Ambil Absensi dari Kelas
-                                    </label>
+                                    <input class="form-check-input" type="checkbox" id="loadClassAttendanceToggle" name="load_class_attendance" value="1" {{ old('load_class_attendance') ? 'checked' : '' }}>
+                                    <label class="form-check-label" for="loadClassAttendanceToggle">Ambil data absensi kelas</label>
                                 </div>
-                                <div class="form-text text-muted">
-                                    Jika aktif, sistem akan memuat data absensi kelas yang sudah diinput oleh siswa dengan jabatan.
-                                </div>
-                                <div class="form-text text-muted mt-1">
-                                    Jika nonaktif, guru akan menginput absensi sendiri secara manual. Pada mode manual, guru hanya dapat menyimpan jika memiliki jadwal mengajar di kelas ini pada tanggal tersebut.
+                                <div class="form-text text-muted small">
+                                    Jika aktif, tabel kehadiran akan terisi otomatis dari absensi kelas yang sudah diisi oleh siswa pada tanggal ini.
                                 </div>
                             </div>
                             <div class="col-md-6">
-                                <div class="form-check form-switch mt-3 pt-2">
-                                    <div class="d-flex align-items-center gap-3">
-                                        <div class="form-check form-switch m-0">
-                                            <input class="form-check-input" type="checkbox" id="verifikasiToggle" name="verifikasi_aktif" value="1" {{ old('verifikasi_aktif', ($verificationActive ?? false)) ? 'checked' : '' }}>
-                                            <label class="form-check-label" for="verifikasiToggle">Aktifkan Kode Verifikasi</label>
+                                <div class="card card-sm border-light bg-light h-100">
+                                    <div class="card-body p-3">
+                                        <div class="d-flex align-items-start justify-content-between gap-3">
+                                            <div class="flex-grow-1">
+                                                <div class="form-check form-switch m-0">
+                                                    <input class="form-check-input" type="checkbox" id="verifikasiManualToggle" name="verifikasi_manual_aktif" value="1" {{ old('verifikasi_manual_aktif', ($verificationManualActive ?? false)) ? 'checked' : '' }}>
+                                                    <label class="form-check-label fw-5" for="verifikasiManualToggle">Aktifkan Verifikasi Manual</label>
+                                                </div>
+                                                <div class="form-text text-muted small mt-1">
+                                                    Jika aktif, siswa dapat melakukan verifikasi absensi sendiri tanpa perlu kode.
+                                                </div>
+                                            </div>
+                                            <button type="button" id="saveManualVerificationConfigBtn" class="btn btn-sm btn-primary ms-2 flex-shrink-0">Simpan</button>
                                         </div>
-                                        <button type="button" id="saveVerificationConfigBtn" class="btn btn-sm btn-primary">Simpan</button>
-                                        <div>
-                                            <label class="form-label mb-0 small">Masa berlaku</label>
-                                            <div class="d-flex gap-2 align-items-center">
-                                                <input type="time" id="verificationValidFrom" name="verification_valid_from" class="form-control form-control-sm" value="{{ old('verification_valid_from', $verificationValidFrom ?? '') }}" placeholder="Dari">
-                                                <span class="text-muted">s.d.</span>
-                                                <input type="time" id="verificationValidTo" name="verification_valid_to" class="form-control form-control-sm" value="{{ old('verification_valid_to', $verificationValidTo ?? '') }}" placeholder="Sampai">
+
+                                        <div id="verificationManualConfigSection" style="{{ old('verifikasi_manual_aktif', ($verificationManualActive ?? false)) ? 'display:block;' : 'display:none;' }}">
+                                            <div class="row mt-3 g-2 align-items-center">
+                                                <div class="col-12">
+                                                    <label class="form-label small fw-5 mb-1">Rentang waktu aktif verifikasi manual</label>
+                                                </div>
+                                                <div class="col-auto">
+                                                    <input type="time" id="verificationManualValidFrom" name="verifikasi_manual_valid_from" class="form-control form-control-sm" value="{{ old('verifikasi_manual_valid_from', $verificationManualValidFrom ?? '') }}" placeholder="Dari" style="width: 120px;">
+                                                </div>
+                                                <div class="col-auto">
+                                                    <span class="text-muted small">s.d.</span>
+                                                </div>
+                                                <div class="col-auto">
+                                                    <input type="time" id="verificationManualValidTo" name="verifikasi_manual_valid_to" class="form-control form-control-sm" value="{{ old('verifikasi_manual_valid_to', $verificationManualValidTo ?? '') }}" placeholder="Sampai" style="width: 120px;">
+                                                </div>
                                             </div>
                                         </div>
+
+                                        <div id="verificationManualSaveAlert" class="alert alert-sm d-none mt-2 mb-0 py-2 px-3" role="alert" style="font-size: 0.85rem;"></div>
+                                        <div id="verificationManualStatusMessage" class="form-text text-success small mt-2" style="display:none;"></div>
                                     </div>
                                 </div>
-                                <div class="form-text text-muted">
-                                    Jika aktif, sistem akan menampilkan kode verifikasi yang harus digunakan siswa saat absen.
+                            </div>
+                            <div class="col-12">
+                                <hr class="my-3">
+                            </div>
+                            <div class="col-12">
+                                <div class="card card-sm border-light bg-light">
+                                    <div class="card-body p-3">
+                                        <div class="d-flex align-items-start justify-content-between gap-3">
+                                            <div class="flex-grow-1">
+                                                <div class="form-check form-switch m-0">
+                                                    <input class="form-check-input" type="checkbox" id="verifikasiToggle" name="verifikasi_aktif" value="1" {{ old('verifikasi_aktif', ($verificationActive ?? false)) ? 'checked' : '' }}>
+                                                    <label class="form-check-label fw-5" for="verifikasiToggle">Aktifkan Kode Verifikasi</label>
+                                                </div>
+                                                <div class="form-text text-muted small mt-1">
+                                                    Sistem akan menampilkan kode verifikasi yang harus digunakan siswa saat absen. Kode akan otomatis diperbarui setelah waktu habis.
+                                                </div>
+                                            </div>
+                                            <button type="button" id="saveVerificationConfigBtn" class="btn btn-sm btn-primary ms-2 flex-shrink-0">Simpan</button>
+                                        </div>
+                                        
+                                        <div id="verificationCodeConfigSection" style="display:none;">
+                                            <div class="row mt-3 g-2">
+                                                <div class="col-12">
+                                                    <label class="form-label small fw-5 mb-2">Masa berlaku kode verifikasi</label>
+                                                </div>
+                                                <div class="col-auto">
+                                                    <input type="time" id="verificationValidFrom" name="verification_valid_from" class="form-control form-control-sm" value="{{ old('verification_valid_from', $verificationValidFrom ?? '') }}" placeholder="Dari" style="width: 120px;">
+                                                </div>
+                                                <div class="col-auto">
+                                                    <span class="text-muted small">s.d.</span>
+                                                </div>
+                                                <div class="col-auto">
+                                                    <input type="time" id="verificationValidTo" name="verification_valid_to" class="form-control form-control-sm" value="{{ old('verification_valid_to', $verificationValidTo ?? '') }}" placeholder="Sampai" style="width: 120px;">
+                                                </div>
+                                                <div class="col-auto ms-auto">
+                                                    <div id="verificationCodeInline" class="d-flex align-items-center gap-2" style="{{ ($verificationActive ?? false) && ($verificationCode ?? '') ? 'display:flex !important;' : 'display:none;' }}">
+                                                        <span class="badge bg-primary">Kode</span>
+                                                        <span id="verificationCodeInlineLabel" class="fw-bold bg-secondary text-white px-2 py-1 rounded" style="font-size: 0.9rem;">{{ $verificationCode ?? '-' }}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        
+                                        <div id="verificationSaveAlert" class="alert alert-sm d-none mt-3 mb-0 py-2 px-3" role="alert" style="font-size: 0.85rem;"></div>
+                                        <div id="verificationCodeBox" class="alert alert-success d-none mt-3 p-3" style="display:none;">
+                                            <div class="mb-2"><strong>Kode Verifikasi Aktif:</strong> <span id="verificationCodeLabel" class="fw-bold" style="font-size:1.5rem; letter-spacing:0.1em; font-family: monospace;">-</span></div>
+                                            <div class="small text-muted mb-0" id="verificationCountdown">Kode akan kadaluarsa dalam --:--.</div>
+                                        </div>
+                                        <div id="verificationStatusMessage" class="form-text text-success small mt-2" style="display:none;"></div>
+                                    </div>
                                 </div>
-                                <div class="form-text text-muted mt-1">
-                                    Kode akan otomatis direfresh setelah waktu habis.
-                                </div>
-                                <div id="verificationSaveAlert" class="alert d-none mt-2" role="alert"></div>
-                                <div id="verificationCodeBox" class="alert alert-success mt-3 p-2" style="display:none;">
-                                    <div><strong>Kode Verifikasi:</strong> <span id="verificationCodeLabel" class="fs-3 fw-bold" style="font-size:1.75rem; letter-spacing:0.12em;">-</span></div>
-                                    <div class="small text-muted mt-2" id="verificationCountdown">Kode akan kadaluarsa dalam --:--.</div>
-                                </div>
-                                <div id="verificationStatusMessage" class="form-text text-success mt-2" style="display:none;"></div>
                                 <input type="hidden" name="kode_verifikasi" id="kode_verifikasi" value="{{ old('kode_verifikasi', $verificationCode ?? '') }}">
                                 <input type="hidden" name="kode_verifikasi_expires_at" id="kode_verifikasi_expires_at" value="{{ old('kode_verifikasi_expires_at', $verificationExpiresAt ?? '') }}">
                                 <input type="hidden" id="kode_verifikasi_expires_at_timestamp" value="{{ $verificationExpiresAtTimestamp ?? '' }}">
                             </div>
+                            @else
+                            <div class="col-12">
+                                <div class="alert alert-warning small mb-0 mt-3">
+                                    Verifikasi absensi dinonaktifkan untuk role non-admin. Admin atau Kepala Sekolah dapat mengaktifkannya kembali dari <strong>Pengaturan Absensi</strong>.
+                                </div>
+                            </div>
+                            @endif
                             @endif
 
                             @if($isGuruPiket ?? false)
@@ -413,16 +503,48 @@
                             <strong>Semester:</strong> {{ $semester->nama_semester ?? '-' }}
                         </div>
 
-                        
-                        @if($isGuruPiket ?? false)
-                        <div class="d-flex gap-2 mb-3">
-                            <div class="btn-group" role="group" aria-label="Absensi Type">
-                                <button type="button" id="tabSiswaBtn" class="btn btn-sm btn-primary active">Siswa</button>
-                                <button type="button" id="tabGuruBtn" class="btn btn-sm btn-outline-secondary">Guru</button>
+                        <!-- Verification Statistics Widget -->
+                        <div id="verificationStatsContainer" style="display: none;" class="mb-4">
+                            <div class="row g-3">
+                                <div class="col-md-3">
+                                    <div class="card border-0 shadow-sm">
+                                        <div class="card-body text-center">
+                                            <div style="font-size: 24px; color: #0ea5e9; margin-bottom: 8px;"><i class="ti ti-users"></i></div>
+                                            <div style="font-size: 28px; font-weight: bold; color: #0ea5e9;" id="statTotalSiswa">0</div>
+                                            <div style="font-size: 13px; color: #6b7280;">Total Siswa</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="card border-0 shadow-sm">
+                                        <div class="card-body text-center">
+                                            <div style="font-size: 24px; color: #10b981; margin-bottom: 8px;"><i class="ti ti-circle-check"></i></div>
+                                            <div style="font-size: 28px; font-weight: bold; color: #10b981;" id="statVerified">0</div>
+                                            <div style="font-size: 13px; color: #6b7280;">Sudah Verifikasi</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="card border-0 shadow-sm">
+                                        <div class="card-body text-center">
+                                            <div style="font-size: 24px; color: #f59e0b; margin-bottom: 8px;"><i class="ti ti-hourglass-empty"></i></div>
+                                            <div style="font-size: 28px; font-weight: bold; color: #f59e0b;" id="statNotYet">0</div>
+                                            <div style="font-size: 13px; color: #6b7280;">Belum Verifikasi</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="card border-0 shadow-sm">
+                                        <div class="card-body text-center">
+                                            <div style="font-size: 24px; color: #8b5cf6; margin-bottom: 8px;"><i class="ti ti-percentage"></i></div>
+                                            <div style="font-size: 28px; font-weight: bold; color: #8b5cf6;" id="statPercentage">0%</div>
+                                            <div style="font-size: 13px; color: #6b7280;">Persentase</div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        @endif
-
+                        
                         <div id="siswaContainer" style="display: none;">
                             <div class="card mt-4">
                                 <div class="card-header bg-success-subtle d-flex flex-wrap align-items-center gap-3">
@@ -647,6 +769,94 @@
             verificationFromInput.value = hours + ':' + minutes;
         }
 
+        // Function to load verification state from database when kelas/tanggal changes
+        function loadVerificationState() {
+            var kelasId = document.getElementById('kelas_id') ? document.getElementById('kelas_id').value : null;
+            var tanggalVal = document.getElementById('tanggal') ? document.getElementById('tanggal').value : null;
+            var jamId = document.getElementById('jam_belajar_id') ? document.getElementById('jam_belajar_id').value : null;
+
+            if (!kelasId || !tanggalVal) {
+                return;
+            }
+
+            fetch('{{ route('absensi.verification.load-state') }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify({
+                    kelas_id: kelasId,
+                    tanggal: tanggalVal,
+                    jam_belajar_id: jamId || null
+                })
+            }).then(function(resp){
+                return resp.json().then(function(json) {
+                    return { ok: resp.ok, status: resp.status, body: json };
+                }).catch(function() {
+                    return { ok: resp.ok, status: resp.status, body: null };
+                });
+            }).then(function(result){
+                if (!result.ok || !result.body || !result.body.success) {
+                    console.warn('Failed to load verification state:', result.body);
+                    return;
+                }
+
+                var json = result.body;
+                var verificationManualToggle = document.getElementById('verifikasiManualToggle');
+                var verificationToggle = document.getElementById('verifikasiToggle');
+                var verificationHidden = document.getElementById('kode_verifikasi');
+                var verificationExpiresAtInput = document.getElementById('kode_verifikasi_expires_at');
+                var verificationExpiresAtTimestamp = document.getElementById('kode_verifikasi_expires_at_timestamp');
+                var verificationValidFromInput = document.getElementById('verificationValidFrom');
+                var verificationValidToInput = document.getElementById('verificationValidTo');
+
+                var verificationManualValidFromInput = document.getElementById('verificationManualValidFrom');
+                var verificationManualValidToInput = document.getElementById('verificationManualValidTo');
+
+                // Update manual verification toggle
+                if (verificationManualToggle) {
+                    verificationManualToggle.checked = !!json.verificationManualActive;
+                }
+                if (json.verificationManualActive) {
+                    if (verificationManualValidFromInput) verificationManualValidFromInput.value = json.verificationManualValidFrom || '';
+                    if (verificationManualValidToInput) verificationManualValidToInput.value = json.verificationManualValidTo || '';
+                } else {
+                    if (verificationManualValidFromInput) verificationManualValidFromInput.value = '';
+                    if (verificationManualValidToInput) verificationManualValidToInput.value = '';
+                }
+
+                // Update kode verifikasi toggle and values
+                if (verificationToggle) {
+                    verificationToggle.checked = !!json.verificationActive;
+                }
+
+                if (json.verificationActive && json.verificationCode) {
+                    if (verificationHidden) verificationHidden.value = json.verificationCode;
+                    if (verificationExpiresAtInput) verificationExpiresAtInput.value = json.verificationExpiresAt || '';
+                    if (verificationExpiresAtTimestamp) verificationExpiresAtTimestamp.value = json.verificationExpiresAtTimestamp || '';
+                    if (verificationValidFromInput) verificationValidFromInput.value = json.verificationValidFrom || '';
+                    if (verificationValidToInput) verificationValidToInput.value = json.verificationValidTo || '';
+                } else {
+                    if (verificationHidden) verificationHidden.value = '';
+                    if (verificationExpiresAtInput) verificationExpiresAtInput.value = '';
+                    if (verificationExpiresAtTimestamp) verificationExpiresAtTimestamp.value = '';
+                }
+
+                // Update UI to match toggle states
+                if (typeof updateVerificationUi === 'function') {
+                    updateVerificationUi();
+                }
+                if (typeof updateVerificationMutualExclusivity === 'function') {
+                    updateVerificationMutualExclusivity();
+                }
+            }).catch(function(err){
+                console.error('Error loading verification state:', err);
+            });
+        }
+
+        var loadClassAttendanceToggle = document.getElementById('loadClassAttendanceToggle');
+
         // Trigger load siswa jika ada kelas yang sudah dipilih saat page load
         if (kelasSelect && kelasSelect.value) {
             console.log('Preselected kelas detected, refreshing guru/jam and loading siswa for kelas:', kelasSelect.value);
@@ -654,6 +864,10 @@
                 renderGuruOptionsByKelasTanggal();
                 renderJamOptionsByGuru();
                 loadSiswaByKelas(kelasSelect.value);
+                // Load verification state from database
+                if (typeof loadVerificationState === 'function') {
+                    loadVerificationState();
+                }
             }, 100);
         }
 
@@ -1035,9 +1249,24 @@
 
         // When guru, kelas or tanggal changes, re-render jam options
         if (guruSelect) guruSelect.addEventListener('change', function(){ renderJamOptionsByGuru(); });
-        if (tanggalInput) tanggalInput.addEventListener('change', function(){ renderJamOptionsByGuru(); });
+        if (tanggalInput) tanggalInput.addEventListener('change', function(){
+            renderJamOptionsByGuru();
+            if (loadClassAttendanceToggle && loadClassAttendanceToggle.checked && kelasSelect && kelasSelect.value) {
+                loadSiswaByKelas(kelasSelect.value);
+            }
+        });
 
-        var ambilAbsensiToggle = document.getElementById('ambilAbsensiToggle');
+        if (loadClassAttendanceToggle) {
+            loadClassAttendanceToggle.addEventListener('change', function() {
+                if (kelasSelect && kelasSelect.value) {
+                    if (!this.checked) {
+                        window._existingAbsensiCache = {};
+                        window._attendanceStatuses = {};
+                    }
+                    loadSiswaByKelas(kelasSelect.value);
+                }
+            });
+        }
         var viewListBtn = document.getElementById('viewListBtn');
         var viewGridBtn = document.getElementById('viewGridBtn');
         var siswaGrid = document.getElementById('siswaGrid');
@@ -1054,35 +1283,25 @@
         if (viewListBtn) viewListBtn.addEventListener('click', function(){ applyViewMode('list', true); });
         if (viewGridBtn) viewGridBtn.addEventListener('click', function(){ applyViewMode('grid', true); });
 
-        if (kelasSelect) {
-            kelasSelect.addEventListener('change', function() {
-                console.log('Kelas changed to:', this.value);
-                renderGuruOptionsByKelasTanggal();
-                renderJamOptionsByGuru();
-                updateVerificationUi();
-                if (this.value) {
-                    loadSiswaByKelas(this.value);
-                } else {
-                    siswaContainer.style.display = 'none';
-                    siswaTableBody.innerHTML = '<tr><td colspan="' + (isGuruPiket ? '10' : '11') + '" class="text-center text-muted"><i class="ti ti-info-circle me-1"></i>Pilih kelas untuk menampilkan daftar siswa</td></tr>';
-                    btnSubmit.disabled = true;
-                }
-            });
-        }
-
         var verificationToggle = document.getElementById('verifikasiToggle');
+        var verificationManualToggle = document.getElementById('verifikasiManualToggle');
         var verificationCodeBox = document.getElementById('verificationCodeBox');
         var verificationCodeLabel = document.getElementById('verificationCodeLabel');
+        var verificationCodeInline = document.getElementById('verificationCodeInline');
+        var verificationCodeInlineLabel = document.getElementById('verificationCodeInlineLabel');
         var verificationCountdown = document.getElementById('verificationCountdown');
         var verificationHidden = document.getElementById('kode_verifikasi');
         var verificationSaveAlert = document.getElementById('verificationSaveAlert');
         var verificationStatusMessage = document.getElementById('verificationStatusMessage');
+        var verificationManualSaveAlert = document.getElementById('verificationManualSaveAlert');
+        var verificationManualStatusMessage = document.getElementById('verificationManualStatusMessage');
         var saveVerificationConfigBtn = document.getElementById('saveVerificationConfigBtn');
         var verificationTimeoutSeconds = {{ $verificationTimeoutSeconds ?? 300 }};
         var verificationRemainingSeconds = verificationTimeoutSeconds;
         var verificationTimerInterval = null;
         var verificationIsRefreshing = false;
         window._pendingAttendanceUpdates = window._pendingAttendanceUpdates || {};
+        window._attendanceStatuses = window._attendanceStatuses || {};
 
         function formatCountdown(seconds) {
             var mins = Math.floor(seconds / 60);
@@ -1145,8 +1364,26 @@
             verificationRemainingSeconds = Math.max(0, parseInt(verificationRemainingSeconds ?? verificationTimeoutSeconds, 10));
             updateVerificationCountdownMessage();
             verificationTimerInterval = setInterval(function() {
+                if (verificationIsRefreshing) {
+                    return;
+                }
+
                 verificationRemainingSeconds -= 1;
                 if (verificationRemainingSeconds <= 0) {
+                    if (verificationToggle && verificationToggle.checked) {
+                        if (verificationCodeBox) {
+                            verificationCodeBox.style.display = 'none';
+                        }
+                        if (verificationHidden) {
+                            verificationHidden.value = '';
+                        }
+                        if (verificationCountdown) {
+                            verificationCountdown.textContent = 'Memperbarui kode verifikasi...';
+                        }
+                        refreshVerificationCode();
+                        return;
+                    }
+
                     if (verificationTimerInterval) {
                         clearInterval(verificationTimerInterval);
                         verificationTimerInterval = null;
@@ -1167,6 +1404,10 @@
         }
 
         function refreshVerificationCode() {
+            if (verificationIsRefreshing) {
+                return;
+            }
+
             // call server endpoint to generate and persist code
             var kelasId = document.getElementById('kelas_id') ? document.getElementById('kelas_id').value : null;
             var jamId = document.getElementById('jam_belajar_id') ? document.getElementById('jam_belajar_id').value : null;
@@ -1180,6 +1421,7 @@
                 var fallback = '';
                 var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
                 for (var i = 0; i < 6; i++) fallback += chars.charAt(Math.floor(Math.random() * chars.length));
+                verificationIsRefreshing = false;
                 setVerificationCodeLocal(fallback, verificationTimeoutSeconds);
                 return;
             }
@@ -1206,9 +1448,11 @@
                 if (data && data.success) {
                     setVerificationCodeLocal(data.kode, data.timeout_seconds, data.expires_at_timestamp);
                 } else {
+                    verificationIsRefreshing = false;
                     console.warn('Failed to refresh verification code', data);
                 }
             }).catch(function(err){
+                verificationIsRefreshing = false;
                 console.error('Error refreshing verification code', err);
             });
         }
@@ -1217,7 +1461,9 @@
             verificationIsRefreshing = false;
             if (verificationHidden) verificationHidden.value = code;
             if (verificationCodeLabel) verificationCodeLabel.textContent = code;
+            if (verificationCodeInlineLabel) verificationCodeInlineLabel.textContent = code;
             if (verificationCodeBox) verificationCodeBox.style.display = 'block';
+            if (verificationCodeInline) verificationCodeInline.style.display = 'flex';
             if (typeof expiresAt !== 'undefined' && document.getElementById('kode_verifikasi_expires_at')) {
                 var expiresAtDate = new Date(parseInt(expiresAt, 10));
                 if (!isNaN(expiresAtDate.getTime())) {
@@ -1231,9 +1477,10 @@
             if (typeof expiresAt !== 'undefined' && expiresAt) {
                 var now = Date.now();
                 var expiresAtTimestamp = parseInt(expiresAt, 10);
-                if (!isNaN(expiresAtTimestamp)) {
-                    verificationRemainingSeconds = Math.max(0, Math.round((expiresAtTimestamp - now) / 1000));
+                if (!isNaN(expiresAtTimestamp) && expiresAtTimestamp > now) {
+                    verificationRemainingSeconds = Math.max(1, Math.round((expiresAtTimestamp - now) / 1000));
                 } else {
+                    // Jika timestamp invalid atau sudah terlewat, gunakan timeout default
                     verificationRemainingSeconds = verificationTimeoutSeconds;
                 }
             } else {
@@ -1308,15 +1555,25 @@
                 return;
             }
 
+            var verificationCodeConfigSection = document.getElementById('verificationCodeConfigSection');
             if (verificationToggle.checked) {
+                if (verificationCodeConfigSection) {
+                    verificationCodeConfigSection.style.display = 'block';
+                }
                 if (!verificationHidden || !verificationHidden.value) {
                     refreshVerificationCode();
                 } else {
                     if (verificationCodeLabel) {
                         verificationCodeLabel.textContent = verificationHidden.value;
                     }
+                    if (verificationCodeInlineLabel) {
+                        verificationCodeInlineLabel.textContent = verificationHidden.value;
+                    }
                     if (verificationCodeBox) {
                         verificationCodeBox.style.display = 'block';
+                    }
+                    if (verificationCodeInline) {
+                        verificationCodeInline.style.display = 'flex';
                     }
                     var expiresAtTimestampInput = document.getElementById('kode_verifikasi_expires_at_timestamp');
                     if (expiresAtTimestampInput && expiresAtTimestampInput.value) {
@@ -1329,12 +1586,18 @@
                     startVerificationTimer();
                 }
             } else {
+                if (verificationCodeConfigSection) {
+                    verificationCodeConfigSection.style.display = 'none';
+                }
                 if (verificationTimerInterval) {
                     clearInterval(verificationTimerInterval);
                     verificationTimerInterval = null;
                 }
                 if (verificationCodeBox) {
                     verificationCodeBox.style.display = 'none';
+                }
+                if (verificationCodeInline) {
+                    verificationCodeInline.style.display = 'none';
                 }
                 if (verificationHidden) {
                     verificationHidden.value = '';
@@ -1385,12 +1648,21 @@
                 if (result.ok && json.success) {
                     showVerificationSaveAlert(json.message || 'Konfigurasi verifikasi berhasil disimpan.', 'success');
                     if (active) {
+                        if (verificationToggle) {
+                            verificationToggle.checked = true;
+                        }
                         if (json.kode) {
                             if (document.getElementById('verificationValidFrom')) {
                                 document.getElementById('verificationValidFrom').value = json.valid_from || validFrom || document.getElementById('verificationValidFrom').value;
                             }
                             if (document.getElementById('verificationValidTo')) {
                                 document.getElementById('verificationValidTo').value = json.valid_to || validTo || document.getElementById('verificationValidTo').value;
+                            }
+                            if (verificationCodeLabel) {
+                                verificationCodeLabel.textContent = json.kode;
+                            }
+                            if (verificationHidden) {
+                                verificationHidden.value = json.kode;
                             }
                             setVerificationCodeLocal(json.kode, json.timeout_seconds || timeout, json.expires_at_timestamp);
                         } else {
@@ -1403,6 +1675,9 @@
                         }
                         if (verificationCodeBox) {
                             verificationCodeBox.style.display = 'none';
+                        }
+                        if (verificationCodeInline) {
+                            verificationCodeInline.style.display = 'none';
                         }
                         if (verificationHidden) {
                             verificationHidden.value = '';
@@ -1425,18 +1700,208 @@
             });
         }
 
-        if (ambilAbsensiToggle) {
-            ambilAbsensiToggle.addEventListener('change', function() {
-                if (kelasSelect && kelasSelect.value) {
-                    loadSiswaByKelas(kelasSelect.value);
+        var saveManualVerificationConfigBtn = document.getElementById('saveManualVerificationConfigBtn');
+        var verificationManualConfigSection = document.getElementById('verificationManualConfigSection');
+
+        function updateVerificationManualTimeStatus() {
+            if (!verificationManualStatusMessage) return;
+            if (verificationManualToggle && verificationManualToggle.checked) {
+                var mFrom = document.getElementById('verificationManualValidFrom') ? document.getElementById('verificationManualValidFrom').value : '';
+                var mTo = document.getElementById('verificationManualValidTo') ? document.getElementById('verificationManualValidTo').value : '';
+                var timeRangeInfo = '';
+                if (mFrom && mTo) {
+                    timeRangeInfo = ' (' + mFrom + ' s.d. ' + mTo + ')';
+                } else if (mFrom) {
+                    timeRangeInfo = ' (mulai ' + mFrom + ')';
+                } else if (mTo) {
+                    timeRangeInfo = ' (sampai ' + mTo + ')';
                 }
+                verificationManualStatusMessage.style.display = 'block';
+                verificationManualStatusMessage.textContent = 'Mode Verifikasi Manual aktif' + timeRangeInfo;
+            } else {
+                verificationManualStatusMessage.style.display = 'none';
+            }
+        }
+
+        function updateVerificationMutualExclusivity() {
+            // Membuat kedua toggle saling eksklusif
+            if (verificationToggle && verificationToggle.checked) {
+                if (verificationManualToggle) {
+                    verificationManualToggle.checked = false;
+                    verificationManualToggle.disabled = true;
+                }
+                if (verificationManualConfigSection) {
+                    verificationManualConfigSection.style.display = 'none';
+                }
+                if (saveManualVerificationConfigBtn) {
+                    saveManualVerificationConfigBtn.disabled = true;
+                    saveManualVerificationConfigBtn.style.opacity = '0.5';
+                }
+                if (verificationManualStatusMessage) {
+                    verificationManualStatusMessage.style.display = 'none';
+                }
+            } else if (verificationManualToggle && verificationManualToggle.checked) {
+                if (verificationToggle) {
+                    verificationToggle.disabled = true;
+                }
+                if (verificationManualConfigSection) {
+                    verificationManualConfigSection.style.display = 'block';
+                }
+                if (saveManualVerificationConfigBtn) {
+                    saveManualVerificationConfigBtn.disabled = false;
+                    saveManualVerificationConfigBtn.style.opacity = '1';
+                    saveManualVerificationConfigBtn.title = '';
+                }
+                if (saveVerificationConfigBtn) {
+                    saveVerificationConfigBtn.disabled = true;
+                    saveVerificationConfigBtn.style.opacity = '0.5';
+                    saveVerificationConfigBtn.title = 'Nonaktifkan Verifikasi Manual terlebih dahulu';
+                }
+                // Tampilkan indikator bahwa verifikasi manual aktif
+                updateVerificationManualTimeStatus();
+            } else {
+                if (verificationToggle) {
+                    verificationToggle.disabled = false;
+                }
+                if (saveVerificationConfigBtn) {
+                    saveVerificationConfigBtn.disabled = false;
+                    saveVerificationConfigBtn.style.opacity = '1';
+                    saveVerificationConfigBtn.title = '';
+                }
+                if (verificationManualToggle) {
+                    verificationManualToggle.disabled = false;
+                }
+                if (verificationManualConfigSection) {
+                    verificationManualConfigSection.style.display = 'none';
+                }
+                if (saveManualVerificationConfigBtn) {
+                    saveManualVerificationConfigBtn.disabled = false;
+                    saveManualVerificationConfigBtn.style.opacity = '1';
+                    saveManualVerificationConfigBtn.title = '';
+                }
+                if (verificationManualStatusMessage) {
+                    verificationManualStatusMessage.style.display = 'none';
+                }
+            }
+        }
+
+        var verificationManualAutoSaveTimeout = null;
+
+        function showVerificationManualAlert(message, type, autoDismiss) {
+            if (!verificationManualSaveAlert) return;
+            verificationManualSaveAlert.classList.remove('d-none', 'alert-success', 'alert-danger', 'alert-warning', 'alert-info');
+            verificationManualSaveAlert.classList.add('alert-' + (type || 'info'));
+            verificationManualSaveAlert.textContent = message;
+            verificationManualSaveAlert.style.fontSize = '0.85rem';
+            
+            if (autoDismiss) {
+                if (verificationManualAutoSaveTimeout) clearTimeout(verificationManualAutoSaveTimeout);
+                verificationManualAutoSaveTimeout = setTimeout(function() {
+                    verificationManualSaveAlert.classList.add('d-none');
+                    verificationManualAutoSaveTimeout = null;
+                }, 2500);
+            }
+        }
+
+        function saveManualVerificationConfig() {
+            var kelasId = document.getElementById('kelas_id') ? document.getElementById('kelas_id').value : null;
+            var tanggalVal = document.getElementById('tanggal') ? document.getElementById('tanggal').value : null;
+            var jamId = document.getElementById('jam_belajar_id') ? document.getElementById('jam_belajar_id').value : null;
+            var active = verificationManualToggle ? verificationManualToggle.checked : false;
+            var validFrom = document.getElementById('verificationManualValidFrom') ? document.getElementById('verificationManualValidFrom').value : '';
+            var validTo = document.getElementById('verificationManualValidTo') ? document.getElementById('verificationManualValidTo').value : '';
+
+            if (!kelasId || !tanggalVal) {
+                showVerificationManualAlert('Silakan pilih kelas dan tanggal terlebih dahulu.', 'warning', true);
+                return;
+            }
+
+            if (active && validFrom && validTo && validTo < validFrom) {
+                showVerificationManualAlert('Waktu akhir harus sama atau setelah waktu mulai.', 'danger', false);
+                return;
+            }
+
+            showVerificationManualAlert(active ? 'Menyimpan...' : 'Menonaktifkan...', 'info', false);
+            if (saveManualVerificationConfigBtn) saveManualVerificationConfigBtn.disabled = true;
+
+            fetch('{{ route('absensi.verification.manual.save') }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify({
+                    kelas_id: kelasId,
+                    tanggal: tanggalVal,
+                    jam_belajar_id: jamId || null,
+                    verifikasi_manual_aktif: active ? 1 : 0,
+                    verifikasi_manual_valid_from: active ? (validFrom || null) : null,
+                    verifikasi_manual_valid_to: active ? (validTo || null) : null
+                })
+            }).then(function(resp){
+                return resp.json().then(function(json) {
+                    return { ok: resp.ok, status: resp.status, body: json };
+                }).catch(function() {
+                    return { ok: resp.ok, status: resp.status, body: null };
+                });
+            }).then(function(result){
+                if (saveManualVerificationConfigBtn) saveManualVerificationConfigBtn.disabled = false;
+                var json = result.body || {};
+                if (result.ok && json.success) {
+                    showVerificationManualAlert('✓ Tersimpan', 'success', true);
+                    if (active && verificationToggle) {
+                        verificationToggle.checked = false;
+                    }
+                    updateVerificationMutualExclusivity();
+                } else {
+                    var message = json.message || 'Gagal menyimpan konfigurasi.';
+                    if (json.errors) {
+                        message = Object.values(json.errors).flat().join(' ');
+                    }
+                    showVerificationManualAlert('✕ ' + message, 'danger', false);
+                }
+            }).catch(function(err){
+                if (saveManualVerificationConfigBtn) saveManualVerificationConfigBtn.disabled = false;
+                console.error(err);
+                showVerificationManualAlert('✕ Terjadi kesalahan', 'danger', false);
             });
         }
+
         if (verificationToggle) {
-            verificationToggle.addEventListener('change', updateVerificationUi);
+            verificationToggle.addEventListener('change', function() {
+                updateVerificationUi();
+                updateVerificationMutualExclusivity();
+            });
+        }
+        if (verificationManualToggle) {
+            verificationManualToggle.addEventListener('change', function() {
+                updateVerificationMutualExclusivity();
+                saveManualVerificationConfig();
+            });
+        }
+        if (saveManualVerificationConfigBtn) {
+            saveManualVerificationConfigBtn.addEventListener('click', function(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                saveManualVerificationConfig();
+            });
+        }
+        var mFromInput = document.getElementById('verificationManualValidFrom');
+        var mToInput = document.getElementById('verificationManualValidTo');
+        if (mFromInput) {
+            mFromInput.addEventListener('input', updateVerificationManualTimeStatus);
+            mFromInput.addEventListener('change', updateVerificationManualTimeStatus);
+        }
+        if (mToInput) {
+            mToInput.addEventListener('input', updateVerificationManualTimeStatus);
+            mToInput.addEventListener('change', updateVerificationManualTimeStatus);
         }
         if (saveVerificationConfigBtn) {
-            saveVerificationConfigBtn.addEventListener('click', saveVerificationConfig);
+            saveVerificationConfigBtn.addEventListener('click', function(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                saveVerificationConfig();
+            });
         }
         if (formAbsensi) {
             formAbsensi.addEventListener('change', function(event) {
@@ -1459,17 +1924,11 @@
             }
         });
         updateVerificationUi();
+        updateVerificationMutualExclusivity();
 
         // Teacher-side polling: refresh existing absensi statuses periodically
         var teacherPollingInterval = null;
         var teacherPollingIntervalMs = 7000; // 7 seconds
-        function normalizeAttendanceStatus(status) {
-            var norm = String(status || '').toLowerCase().trim();
-            if (norm === 'telat') norm = 'terlambat';
-            if (norm === 'ijin') norm = 'izin';
-            if (!['hadir','terlambat','sakit','izin','alpa'].includes(norm)) norm = 'alpa';
-            return norm;
-        }
 
         function getExistingStatuses(existing) {
             if (!existing || typeof existing !== 'object') {
@@ -1529,6 +1988,14 @@
             try {
                 if (!existing) return;
 
+                var loadAttendanceToggle = document.getElementById('loadClassAttendanceToggle');
+                var verificationToggle = document.getElementById('verifikasiToggle');
+                var manualVerificationToggle = document.getElementById('verifikasiManualToggle');
+                var shouldApplyExisting = (loadAttendanceToggle && loadAttendanceToggle.checked)
+                    || (verificationToggle && verificationToggle.checked)
+                    || (manualVerificationToggle && manualVerificationToggle.checked);
+                if (!shouldApplyExisting) return;
+
                 if (!window._pendingAttendanceUpdates) {
                     window._pendingAttendanceUpdates = {};
                 }
@@ -1561,6 +2028,19 @@
                         return;
                     }
 
+                    // Check if this is a NEW verification (status changed or previously empty)
+                    var previousStatus = window._previousStatuses[sid] || null;
+                    if (!previousStatus && norm && norm !== 'alpa') {
+                        // New verification detected!
+                        var siswaName = 'Siswa';
+                        if (window._siswaCache) {
+                            var siswa = window._siswaCache.find(function(s) { return String(s.id) === String(sid); });
+                            if (siswa) siswaName = siswa.nama || siswaName;
+                        }
+                        showNotificationToast(siswaName, norm);
+                    }
+                    window._previousStatuses[sid] = norm;
+
                     radios.forEach(function(radio) {
                         if (!radio.checked) {
                             radio.checked = true;
@@ -1574,10 +2054,111 @@
                 });
 
                 refreshAllStatusButtonStates();
+                updateVerificationStatistics();
             } catch (e) { console.warn('applyPolledStatuses error', e); }
         }
 
+        // Toast notification function
+        function showNotificationToast(siswaName, status) {
+            var container = document.getElementById('verificationNotificationContainer');
+            if (!container) return;
+
+            var statusColor = {
+                'hadir': '#10b981',
+                'terlambat': '#f59e0b',
+                'sakit': '#f59e0b',
+                'izin': '#0ea5e9',
+                'alpa': '#ef4444'
+            }[status] || '#6b7280';
+
+            var statusLabel = {
+                'hadir': 'Hadir',
+                'terlambat': 'Terlambat',
+                'sakit': 'Sakit',
+                'izin': 'Izin',
+                'alpa': 'Alpa'
+            }[status] || status;
+
+            var toastHtml = `
+                <div class="alert alert-success border-0 shadow-sm mb-2" style="display: none; animation: slideInRight 0.3s ease-in-out;" role="alert">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="ti ti-circle-check" style="font-size: 20px; color: ${statusColor};"></i>
+                        <div>
+                            <strong>${siswaName}</strong> verifikasi sebagai <strong>${statusLabel}</strong>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            var toastDiv = document.createElement('div');
+            toastDiv.innerHTML = toastHtml;
+            var toastAlert = toastDiv.querySelector('.alert');
+            container.appendChild(toastAlert);
+
+            // Show toast
+            setTimeout(function() {
+                toastAlert.style.display = 'block';
+            }, 50);
+
+            // Auto-hide after 4 seconds
+            setTimeout(function() {
+                toastAlert.style.animation = 'slideOutRight 0.3s ease-in-out';
+                setTimeout(function() {
+                    toastAlert.remove();
+                }, 300);
+            }, 4000);
+        }
+
+        // Update verification statistics
+        window.updateVerificationStatistics = function() {
+            if (!window._siswaCache) return;
+
+            var totalSiswa = window._siswaCache.length;
+            var verified = 0;
+            var notYet = 0;
+
+            window._siswaCache.forEach(function(siswa) {
+                var sid = String(siswa.id);
+                var radios = Array.from(document.querySelectorAll('input.status-radio[name="absensi_siswa['+sid+']"]')).filter(function(r) {
+                    return r.checked;
+                });
+
+                if (radios.length > 0) {
+                    var status = radios[0].value;
+                    if (status && status !== 'alpa') {
+                        verified++;
+                    }
+                } else {
+                    notYet++;
+                }
+            });
+
+            var percentage = totalSiswa > 0 ? Math.round((verified / totalSiswa) * 100) : 0;
+
+            document.getElementById('statTotalSiswa').textContent = totalSiswa;
+            document.getElementById('statVerified').textContent = verified;
+            document.getElementById('statNotYet').textContent = notYet;
+            document.getElementById('statPercentage').textContent = percentage + '%';
+
+            // Check if any verification method is active
+            var verificationToggle = document.getElementById('verifikasiToggle');
+            var manualVerificationToggle = document.getElementById('verifikasiManualToggle');
+            var hasActiveVerification = (verificationToggle && verificationToggle.checked) || 
+                                       (manualVerificationToggle && manualVerificationToggle.checked);
+
+            var statsContainer = document.getElementById('verificationStatsContainer');
+            if (statsContainer && totalSiswa > 0 && hasActiveVerification) {
+                statsContainer.style.display = 'block';
+            } else if (statsContainer) {
+                statsContainer.style.display = 'none';
+            }
+        };
+
+        // Track previous statuses to detect new verifications
+        window._previousStatuses = {};
+
         function startTeacherPolling() {
+
             if (teacherPollingInterval) return;
             teacherPollingInterval = setInterval(function(){
                 try {
@@ -1592,12 +2173,25 @@
 
         function stopTeacherPolling() { if (teacherPollingInterval) { clearInterval(teacherPollingInterval); teacherPollingInterval = null; } }
 
-        // Start/stop polling based on verification toggle state
-        if (verificationToggle) {
-            verificationToggle.addEventListener('change', function(){ if (verificationToggle.checked) startTeacherPolling(); else stopTeacherPolling(); });
+        // Start polling when kelas and tanggal are selected (NOT dependent on verification toggle)
+        var kelasSelect = document.getElementById('kelas_id');
+        var tanggalInput = document.getElementById('tanggal');
+        
+        function checkAndStartPolling() {
+            var hasKelas = kelasSelect && kelasSelect.value;
+            var hasTanggal = tanggalInput && tanggalInput.value;
+            if (hasKelas && hasTanggal) {
+                startTeacherPolling();
+            } else {
+                stopTeacherPolling();
+            }
         }
-        // If verification is currently active on load, start polling
-        if (verificationToggle && verificationToggle.checked) startTeacherPolling();
+
+        if (kelasSelect) kelasSelect.addEventListener('change', checkAndStartPolling);
+        if (tanggalInput) tanggalInput.addEventListener('change', checkAndStartPolling);
+        
+        // Check on page load
+        checkAndStartPolling();
 
         // Real-time push via Laravel Echo (Pusher / Echo server). If Echo is available, subscribe to class channel.
         try {
@@ -1628,7 +2222,7 @@
         function loadSiswaByKelas(kelasId) {
             console.log('Fetching siswa for kelas:', kelasId);
             var tanggalVal = tanggalInput ? tanggalInput.value : '';
-            var loadExisting = ambilAbsensiToggle ? ambilAbsensiToggle.checked : false;
+            var loadExisting = loadClassAttendanceToggle ? loadClassAttendanceToggle.checked : false;
             const url = '{{ route("absensi.get-siswa") }}?kelas_id=' + kelasId + (tanggalVal ? '&tanggal=' + tanggalVal : '') + '&load_existing=' + (loadExisting ? '1' : '0');
             console.log('Fetch URL:', url, 'loadExisting:', loadExisting);
             
@@ -1640,14 +2234,13 @@
                 .then(data => {
                     console.log('Response data:', data);
                     if (data.siswa && data.siswa.length > 0) {
-                        // cache fetched siswa and existing absensi map
                         window._siswaCache = data.siswa;
                         window._existingAbsensiCache = data.existing_absensi || {};
+                        window._activeIzinKegiatanCache = data.active_izin_kegiatan || {};
                         siswaContainer.style.display = 'block';
                         btnSubmit.disabled = false;
                         renderSiswaItems();
 
-                        // Attach search filter
                         const searchInput = document.getElementById('searchSiswa');
                         if (searchInput && !searchInput.dataset.bound) {
                             searchInput.dataset.bound = '1';
@@ -1655,12 +2248,14 @@
                                 filterSiswaRows(this.value);
                             });
                         }
-                        renderSiswaItems();
-                        applyPendingAttendanceUpdates();
+                        setTimeout(function() {
+                            applyExistingAttendanceStatuses(window._existingAbsensiCache);
+                            applyIzinKegiatanLocks();
+                            applyPendingAttendanceUpdates();
+                        }, 50);
                         console.log('Siswa loaded successfully, count:', data.siswa.length);
                     } else {
                         siswaContainer.style.display = 'block';
-                        // show empty state
                         var tblBody = document.getElementById('siswaTableBody');
                         if (tblBody) tblBody.innerHTML = '<tr><td colspan="12" class="text-center text-warning"><i class="ti ti-alert-circle me-1"></i>Tidak ada siswa di kelas ini</td></tr>';
                         if (siswaGrid) siswaGrid.innerHTML = '<div class="col-12 text-center text-warning"><i class="ti ti-alert-circle me-1"></i>Tidak ada siswa di kelas ini</div>';
@@ -1674,6 +2269,14 @@
                 });
         }
     });
+
+    function normalizeAttendanceStatus(status) {
+        var norm = String(status || '').toLowerCase().trim();
+        if (norm === 'telat') norm = 'terlambat';
+        if (norm === 'ijin') norm = 'izin';
+        if (!['hadir','terlambat','sakit','izin','alpa'].includes(norm)) norm = 'alpa';
+        return norm;
+    }
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -1729,104 +2332,249 @@
         if (window._siswaCache) renderSiswaItems();
     }
 
-    function renderSiswaItems() {
-        var data = window._siswaCache || [];
-        var existing = window._existingAbsensiCache || {};
-        // render table body
-        var tbody = document.getElementById('siswaTableBody');
-        if (tbody) {
-            var html = '';
-            data.forEach(function(siswa, index){
-                html += '<tr data-siswa-id="' + siswa.id + '">';
-                html += '<td class="text-center">' + (index+1) + '</td>';
-                html += '<td class="text-center">' + escapeHtml(siswa.nis || '-') + '</td>';
-                html += '<td class="text-center">' + escapeHtml(siswa.nisn || '-') + '</td>';
-                html += '<td class="text-center">' + (siswa.foto_url ? '<img src="' + escapeHtml(siswa.foto_url) + '" alt="Foto ' + escapeHtml(siswa.nama || '-') + '" class="student-photo">' : '<div class="student-photo-placeholder"><i class="ti ti-user"></i></div>') + '</td>';
-                html += '<td>' + escapeHtml(siswa.nama || '-') + '</td>';
-                html += '<td class="text-center">' + escapeHtml(siswa.jenis_kelamin || '-') + '</td>';
-                ['hadir','terlambat','sakit','izin','alpa'].forEach(function(val){
-                    html += '<td class="text-center"><input class="status-radio" type="radio" name="absensi_siswa['+siswa.id+']" value="'+val+'" data-siswa-id="'+siswa.id+'"></td>';
-                });
-                html += '<td><input type="text" name="keterangan_siswa['+siswa.id+']" class="form-control form-control-sm" placeholder="Keterangan (opsional)"></td>';
-                html += '</tr>';
-            });
-            tbody.innerHTML = html;
+    function getPreferredExistingStatuses(existingData) {
+        if (!existingData || typeof existingData !== 'object') {
+            return {};
         }
 
-        // render grid cards
-        if (siswaGrid) {
-            siswaGrid.innerHTML = '';
-            data.forEach(function(siswa, index){
-                var foto = siswa.foto_url ? ('<img src="'+escapeHtml(siswa.foto_url)+'" class="student-photo-grid" alt="Foto">') : '<div class="student-photo-placeholder" style="width:90px;height:120px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#64748b;background:#f8fafc;"><i class="ti ti-user"></i></div>';
-                var card = document.createElement('div');
-                card.className = 'col-6 col-sm-4 col-md-3';
-                card.innerHTML = '<div class="card student-card p-2 h-100" data-siswa-id="'+siswa.id+'">' +
-                    '<div class="d-flex flex-column align-items-center text-center">' + foto +
-                    '<div class="mt-2 fw-semibold">'+escapeHtml(siswa.nama || '-')+'</div>' +
-                    '<div class="text-muted small">'+escapeHtml(siswa.nis || '')+'</div>' +
-                    '</div>' +
-                    '<div class="mt-2 d-flex justify-content-around">' +
-                        '<label class="btn btn-sm btn-outline-success"><input type="radio" class="status-radio" name="absensi_siswa['+siswa.id+']" value="hadir" data-siswa-id="'+siswa.id+'">H</label>' +
-                        '<label class="btn btn-sm btn-outline-warning"><input type="radio" class="status-radio" name="absensi_siswa['+siswa.id+']" value="terlambat" data-siswa-id="'+siswa.id+'">T</label>' +
-                        '<label class="btn btn-sm btn-outline-secondary"><input type="radio" class="status-radio" name="absensi_siswa['+siswa.id+']" value="sakit" data-siswa-id="'+siswa.id+'">S</label>' +
-                    '</div>' +
-                    '<div class="mt-2 d-flex justify-content-around">' +
-                        '<label class="btn btn-sm btn-outline-info"><input type="radio" class="status-radio" name="absensi_siswa['+siswa.id+']" value="izin" data-siswa-id="'+siswa.id+'">I</label>' +
-                        '<label class="btn btn-sm btn-outline-danger"><input type="radio" class="status-radio" name="absensi_siswa['+siswa.id+']" value="alpa" data-siswa-id="'+siswa.id+'">A</label>' +
-                    '</div>' +
-                    '<div class="mt-2"><input type="text" name="keterangan_siswa['+siswa.id+']" class="form-control form-control-sm" placeholder="Keterangan"></div>' +
-                '</div>';
-                siswaGrid.appendChild(card);
-            });
+        if (existingData.daily && existingData.daily.statuses && Object.keys(existingData.daily.statuses).length > 0) {
+            return existingData.daily.statuses;
         }
+
+        var selectedJamId = document.getElementById('jam_belajar_id') ? document.getElementById('jam_belajar_id').value : '';
+        if (selectedJamId && existingData[selectedJamId] && existingData[selectedJamId].statuses) {
+            return existingData[selectedJamId].statuses;
+        }
+
+        var selectedGuruId = document.getElementById('guru_id') ? document.getElementById('guru_id').value : '';
+        if (selectedGuruId && selectedGuruId !== 'all') {
+            for (var jid in existingData) {
+                if (existingData[jid] && String(existingData[jid].guru_id || '') === String(selectedGuruId)) {
+                    return existingData[jid].statuses || {};
+                }
+            }
+        }
+
+        var lowest = null;
+        var lowestJ = null;
+        for (var jid2 in existingData) {
+            if (!existingData[jid2]) continue;
+            var ur = parseInt(existingData[jid2].jam_urutan, 10);
+            if (isNaN(ur)) ur = 999;
+            if (lowest === null || ur < lowest) {
+                lowest = ur;
+                lowestJ = jid2;
+            }
+        }
+
+        if (lowestJ && existingData[lowestJ] && existingData[lowestJ].statuses) {
+            return existingData[lowestJ].statuses;
+        }
+
+        return {};
+    }
+
+    function applyExistingAttendanceStatuses(existingData) {
+        var loadAttendanceToggle = document.getElementById('loadClassAttendanceToggle');
+        if (!loadAttendanceToggle || !loadAttendanceToggle.checked) {
+            window._attendanceStatuses = {};
+            return;
+        }
+
+        var statuses = getPreferredExistingStatuses(existingData || window._existingAbsensiCache || {});
+        var appliedAny = false;
+
+        function findPreferredRadio(groupName, value) {
+            var radios = Array.from(document.getElementsByName(groupName)).filter(function(radio) {
+                return !radio.disabled;
+            });
+            if (!radios.length) return null;
+            return radios.find(function(radio) { return radio.value === value && isVisibleElement(radio); })
+                || radios.find(function(radio) { return radio.value === value; })
+                || radios.find(function(radio) { return isVisibleElement(radio); })
+                || radios[0];
+        }
+
+        Object.keys(statuses).forEach(function(sid){
+            var status = statuses[sid];
+            if (!status) return;
+            var norm = normalizeAttendanceStatus(status);
+            var groupName = 'absensi_siswa[' + sid + ']';
+            var radio = findPreferredRadio(groupName, norm);
+            if (!radio) return;
+
+            if (!radio.checked) {
+                radio.checked = true;
+            }
+            window._attendanceStatuses[sid] = norm;
+            window._previousStatuses[sid] = norm;  // Track for notification
+
+            syncStatusButtonStates(groupName);
+            var row = radio.closest('tr');
+            if (row) updateStatusBadge(norm, row);
+            appliedAny = true;
+        });
+
+        if (appliedAny) {
+            refreshAllStatusButtonStates();
+        }
+        
+        // Update statistics
+        updateVerificationStatistics();
+    }
+
+    function applyIzinKegiatanLocks() {
+        var izinMap = window._activeIzinKegiatanCache || {};
+        if (!Object.keys(izinMap).length) return;
+
+        Object.keys(izinMap).forEach(function(siswaId) {
+            var izin = izinMap[siswaId];
+            var groupName = 'absensi_siswa[' + siswaId + ']';
+            var radios = Array.from(document.getElementsByName(groupName));
+            var hadirRadio = radios.find(function(r) { return r.value === 'hadir'; });
+            if (hadirRadio && !hadirRadio.checked) {
+                hadirRadio.checked = true;
+                hadirRadio.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            radios.forEach(function(r) { r.disabled = true; });
+            syncStatusButtonStates(groupName);
+
+            var row = hadirRadio ? hadirRadio.closest('tr') : null;
+            if (row) {
+                row.classList.add('bg-success-subtle');
+                var badgeCell = row.querySelector('.izin-lock-badge');
+                if (!badgeCell) {
+                    var keteranganCell = row.querySelector('input[name="keterangan_siswa['+siswaId+']"]');
+                    if (keteranganCell && !keteranganCell.parentElement.querySelector('.izin-lock-badge')) {
+                        var badge = document.createElement('span');
+                        badge.className = 'badge bg-info ms-1 izin-lock-badge';
+                        badge.textContent = 'Izin Kegiatan';
+                        keteranganCell.parentElement.appendChild(badge);
+                    }
+                }
+            }
+
+            var keteranganInputs = document.querySelectorAll('input[name="keterangan_siswa['+siswaId+']"]');
+            keteranganInputs.forEach(function(input) {
+                if (izin && izin.keterangan_kegiatan) {
+                    input.value = izin.keterangan_kegiatan;
+                }
+                input.readOnly = true;
+                input.classList.add('bg-light');
+            });
+
+            var gridCard = document.querySelector('.student-card[data-siswa-id="'+siswaId+'"]');
+            if (gridCard) {
+                var gridKeterangan = gridCard.querySelector('input[name="keterangan_siswa['+siswaId+']"]');
+                if (gridKeterangan) {
+                    if (izin && izin.keterangan_kegiatan) {
+                        gridKeterangan.value = izin.keterangan_kegiatan;
+                    }
+                    gridKeterangan.readOnly = true;
+                    gridKeterangan.classList.add('bg-light');
+                }
+                var lockBadge = gridCard.querySelector('.izin-lock-badge');
+                if (!lockBadge) {
+                    var info = gridCard.querySelector('.text-muted');
+                    if (info && !gridCard.querySelector('.izin-lock-badge')) {
+                        var badge = document.createElement('span');
+                        badge.className = 'badge bg-info ms-1 izin-lock-badge';
+                        badge.textContent = 'Izin Kegiatan';
+                        info.appendChild(badge);
+                    }
+                }
+            }
+        });
+    }
+
+    function renderListSiswaItems(data, existingStatuses, isTableMode) {
+        var tbody = document.getElementById('siswaTableBody');
+        if (!tbody) return;
+
+        var html = '';
+        data.forEach(function(siswa, index){
+            var selectedStatus = window._attendanceStatuses[siswa.id] || (existingStatuses[siswa.id] ? normalizeAttendanceStatus(existingStatuses[siswa.id]) : null);
+            var disabledAttr = isTableMode ? '' : ' disabled';
+            var nameAttr = isTableMode ? ' name="absensi_siswa['+siswa.id+']"' : '';
+            html += '<tr data-siswa-id="' + siswa.id + '">';
+            html += '<td class="text-center">' + (index+1) + '</td>';
+            html += '<td class="text-center">' + escapeHtml(siswa.nis || '-') + '</td>';
+            html += '<td class="text-center">' + escapeHtml(siswa.nisn || '-') + '</td>';
+            html += '<td class="text-center">' + (siswa.foto_url ? '<img src="' + escapeHtml(siswa.foto_url) + '" alt="Foto ' + escapeHtml(siswa.nama || '-') + '" class="student-photo">' : '<div class="student-photo-placeholder"><i class="ti ti-user"></i></div>') + '</td>';
+            html += '<td>' + escapeHtml(siswa.nama || '-') + '</td>';
+            html += '<td class="text-center">' + escapeHtml(siswa.jenis_kelamin || '-') + '</td>';
+            ['hadir','terlambat','sakit','izin','alpa'].forEach(function(val){
+                var checkedAttr = isTableMode && selectedStatus === val ? ' checked' : '';
+                html += '<td class="text-center"><input class="status-radio" type="radio"' + nameAttr + ' value="'+val+'" data-siswa-id="'+siswa.id+'"' + checkedAttr + disabledAttr + '></td>';
+            });
+            html += '<td><input type="text" name="keterangan_siswa['+siswa.id+']" class="form-control form-control-sm" placeholder="Keterangan (opsional)"' + disabledAttr + '></td>';
+            html += '</tr>';
+        });
+
+        tbody.innerHTML = html;
+    }
+
+    function renderGridSiswaItems(data, existingStatuses, isGridMode) {
+        if (!siswaGrid) return;
+
+        siswaGrid.innerHTML = '';
+        data.forEach(function(siswa){
+            var selectedStatus = window._attendanceStatuses[siswa.id] || (existingStatuses[siswa.id] ? normalizeAttendanceStatus(existingStatuses[siswa.id]) : null);
+            var disabledAttr = isGridMode ? '' : ' disabled';
+            var nameAttr = isGridMode ? ' name="absensi_siswa['+siswa.id+']"' : '';
+            var foto = siswa.foto_url ? ('<img src="'+escapeHtml(siswa.foto_url)+'" class="student-photo-grid" alt="Foto">') : '<div class="student-photo-placeholder" style="width:90px;height:120px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#64748b;background:#f8fafc;"><i class="ti ti-user"></i></div>';
+            var card = document.createElement('div');
+            card.className = 'col-6 col-sm-4 col-md-3';
+            card.innerHTML = '<div class="card student-card p-2 h-100" data-siswa-id="'+siswa.id+'">' +
+                '<div class="d-flex flex-column align-items-center text-center">' + foto +
+                '<div class="mt-2 fw-semibold">'+escapeHtml(siswa.nama || '-')+'</div>' +
+                '<div class="text-muted small">'+escapeHtml(siswa.nis || '')+'</div>' +
+                '</div>' +
+                '<div class="mt-2 d-flex justify-content-around">' +
+                    '<label class="btn btn-sm btn-outline-success"><input type="radio" class="status-radio"' + nameAttr + ' value="hadir" data-siswa-id="'+siswa.id+'"' + (isGridMode && selectedStatus === 'hadir' ? ' checked' : '') + disabledAttr + '>H</label>' +
+                    '<label class="btn btn-sm btn-outline-warning"><input type="radio" class="status-radio"' + nameAttr + ' value="terlambat" data-siswa-id="'+siswa.id+'"' + (isGridMode && selectedStatus === 'terlambat' ? ' checked' : '') + disabledAttr + '>T</label>' +
+                    '<label class="btn btn-sm btn-outline-secondary"><input type="radio" class="status-radio"' + nameAttr + ' value="sakit" data-siswa-id="'+siswa.id+'"' + (isGridMode && selectedStatus === 'sakit' ? ' checked' : '') + disabledAttr + '>S</label>' +
+                '</div>' +
+                '<div class="mt-2 d-flex justify-content-around">' +
+                    '<label class="btn btn-sm btn-outline-info"><input type="radio" class="status-radio"' + nameAttr + ' value="izin" data-siswa-id="'+siswa.id+'"' + (isGridMode && selectedStatus === 'izin' ? ' checked' : '') + disabledAttr + '>I</label>' +
+                    '<label class="btn btn-sm btn-outline-danger"><input type="radio" class="status-radio"' + nameAttr + ' value="alpa" data-siswa-id="'+siswa.id+'"' + (isGridMode && selectedStatus === 'alpa' ? ' checked' : '') + disabledAttr + '>A</label>' +
+                '</div>' +
+                '<div class="mt-2"><input type="text" name="keterangan_siswa['+siswa.id+']" class="form-control form-control-sm" placeholder="Keterangan"' + disabledAttr + '></div>' +
+            '</div>';
+            siswaGrid.appendChild(card);
+        });
+    }
+
+    function renderSiswaItems() {
+        var data = window._siswaCache || [];
+        var loadAttendanceToggle = document.getElementById('loadClassAttendanceToggle');
+        var existing = loadAttendanceToggle && loadAttendanceToggle.checked
+            ? (window._existingAbsensiCache || {})
+            : {};
+        var existingStatuses = getPreferredExistingStatuses(existing);
+        var isGridMode = currentView === 'grid';
+        var isTableMode = !isGridMode;
+
+        renderListSiswaItems(data, existingStatuses, isTableMode);
+        renderGridSiswaItems(data, existingStatuses, isGridMode);
 
         bindStatusRadioHandlers();
         refreshAllStatusButtonStates();
 
-        // prefill existing absensi if present
-        try {
-            var preferJamId = null;
-            var selGuruElem = document.getElementById('guru_id');
-            var selGuru = selGuruElem ? selGuruElem.value : '';
-            if (selGuru && selGuru !== 'all') {
-                for (var jid in existing) { if (String(existing[jid].guru_id) === String(selGuru)) { preferJamId = jid; break; } }
-            }
-            if (!preferJamId) {
-                var lowest = null; var lowestJ = null;
-                for (var jid in existing) { var ur = existing[jid].jam_urutan || 999; if (lowest===null||ur<lowest){lowest=ur;lowestJ=jid;} }
-                preferJamId = lowestJ;
-            }
-            if (preferJamId && existing[preferJamId]) {
-                var map = existing[preferJamId].statuses || {};
-                Object.keys(map).forEach(function(sid){
-                    var status = map[sid]; if (!status) return;
-                    var norm = status.toLowerCase(); if (['terlambat','telat'].includes(norm)) norm='terlambat'; if (['izin','ijin'].includes(norm)) norm='izin'; if (!['hadir','terlambat','sakit','izin','alpa'].includes(norm)) norm='alpa';
-                    var selector = '[data-siswa-id="'+sid+'"]';
-                    // table radios
-                    var tRow = document.querySelector('#siswaTableBody tr'+selector);
-                    if (tRow) {
-                        var r = tRow.querySelector('.status-radio[value="'+norm+'"]'); if (r) { r.checked=true; updateStatusBadge(norm, tRow); }
-                    }
-                    // grid radios
-                    var gCard = document.querySelector('.student-card'+selector);
-                    if (gCard) {
-                        var rg = gCard.querySelector('.status-radio[value="'+norm+'"]'); if (rg) rg.checked=true;
-                    }
-                });
-                refreshAllStatusButtonStates();
-                applyPendingAttendanceUpdates();
-            }
-        } catch (e) { console.warn('Prefill error', e); }
-
-        // Attach change listeners for status radios for table/grid state updates
         document.querySelectorAll('.status-radio').forEach(function(radio){
             radio.removeEventListener('change', statusRadioHandler);
             radio.addEventListener('change', statusRadioHandler);
         });
         refreshAllStatusButtonStates();
+
+        applyIzinKegiatanLocks();
     }
 
     function statusRadioHandler() {
+        var siswaId = this.dataset.siswaId || this.name.replace(/^absensi_siswa\[(\d+)\]$/, '$1');
+        if (siswaId) {
+            window._attendanceStatuses[siswaId] = this.value;
+        }
         var row = this.closest('tr');
         if (row) updateStatusBadge(this.value, row);
         syncStatusButtonStates(this.name);

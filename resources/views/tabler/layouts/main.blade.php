@@ -12,11 +12,11 @@
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="preconnect" href="https://unpkg.com">
 
-    <link href="https://cdn.jsdelivr.net/npm/tabler-icons@1.110.0/dist/tabler-icons.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/tabler@1.0.0-beta.34/dist/css/tabler.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/tabler@1.0.0-beta.34/dist/css/tabler-flags.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/tabler@1.0.0-beta.34/dist/css/tabler-vendors.min.css" rel="stylesheet">
-    <script defer src="https://cdn.jsdelivr.net/npm/tabler@1.0.0-beta.34/dist/js/tabler.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.0.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler-flags.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/css/tabler-vendors.min.css" rel="stylesheet">
+    <script defer src="https://cdn.jsdelivr.net/npm/@tabler/core@1.4.0/dist/js/tabler.min.js"></script>
 
     <link rel="icon" type="image/png" href="{{ asset('storage/' . ($sekolah?->logo ?? 'defaults/logo.png')) }}" />
 
@@ -160,7 +160,6 @@
                                 @if(!auth()->user()->hasRole('Siswa'))
                                     <a href="{{ route('komponen_nilai.index') }}" class="dropdown-item"><i class="ti ti-checklist me-2"></i>Komponen Penilaian</a>
                                     <a href="{{ route('mata_pelajaran.guru') }}" class="dropdown-item"><i class="ti ti-book me-2"></i>Mata Pelajaran</a>
-                                    <a href="{{ route('rencana_pembelajaran.index') }}" class="dropdown-item"><i class="ti ti-file-description me-2"></i>Rencana Pembelajaran</a>
                                 @endif
                             </div>
                         </li>

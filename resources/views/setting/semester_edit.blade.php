@@ -20,6 +20,11 @@
             </select>
             @error('nama_semester')<div class="text-danger">{{ $message }}</div>@enderror
         </div>
+        <div class="mb-2">
+            <label for="tanggal_mulai">Tanggal Awal Semester</label>
+            <input id="tanggal_mulai" type="date" name="tanggal_mulai" class="form-control" value="{{ old('tanggal_mulai', $semester->tanggal_mulai?->format('Y-m-d')) }}">
+            @error('tanggal_mulai')<div class="text-danger">{{ $message }}</div>@enderror
+        </div>
         <button class="btn btn-primary">Simpan</button>
         <a href="{{ route('setting.semester') }}" class="btn btn-link">Batal</a>
     </form>

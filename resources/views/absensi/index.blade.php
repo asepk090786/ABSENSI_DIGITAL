@@ -178,24 +178,31 @@
                     </form>
 
                     @php
-                        $totalTerlambatBk = ($siswaPerluPerhatian ?? collect())
-                            ->filter(function ($row) {
-                                return in_array(strtolower((string) ($row->status ?? '')), ['terlambat', 'telat'], true);
-                            })
-                            ->unique('siswa_id')
-                            ->count();
-
-                        $totalTidakMasukBk = ($siswaPerluPerhatian ?? collect())
-                            ->filter(function ($row) {
-                                return in_array(strtolower((string) ($row->status ?? '')), ['alpa', 'alpha', 'alfa', 'absen'], true);
-                            })
-                            ->unique('siswa_id')
-                            ->count();
+                        $stats = $bkAttendanceStats ?? [
+                            'hadir' => 0,
+                            'sakit' => 0,
+                            'izin' => 0,
+                            'terlambat' => 0,
+                            'tidak_hadir' => 0,
+                        ];
                     @endphp
 
-                    <div class="d-flex flex-wrap gap-2 mb-2">
-                        <span class="badge" style="background:#f59e0b;color:#fff;">Total Terlambat: {{ $totalTerlambatBk }}</span>
-                        <span class="badge bg-danger">Total Tidak Masuk: {{ $totalTidakMasukBk }}</span>
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <span class="badge rounded-pill px-3 py-2" style="background:#16a34a; color:#fff; font-size:0.95rem;">
+                            <i class="ti ti-circle-check me-1"></i>Hadir: {{ $stats['hadir'] }}
+                        </span>
+                        <span class="badge rounded-pill px-3 py-2" style="background:#ca8a04; color:#fff; font-size:0.95rem;">
+                            <i class="ti ti-medicine-syrup me-1"></i>Sakit: {{ $stats['sakit'] }}
+                        </span>
+                        <span class="badge rounded-pill px-3 py-2" style="background:#2563eb; color:#fff; font-size:0.95rem;">
+                            <i class="ti ti-file-description me-1"></i>Izin: {{ $stats['izin'] }}
+                        </span>
+                        <span class="badge rounded-pill px-3 py-2" style="background:#ea580c; color:#fff; font-size:0.95rem;">
+                            <i class="ti ti-clock-alert me-1"></i>Terlambat: {{ $stats['terlambat'] }}
+                        </span>
+                        <span class="badge rounded-pill px-3 py-2" style="background:#dc2626; color:#fff; font-size:0.95rem;">
+                            <i class="ti ti-user-off me-1"></i>Tidak Hadir: {{ $stats['tidak_hadir'] }}
+                        </span>
                     </div>
 
                     @if(($siswaPerluPerhatian ?? collect())->isEmpty())
@@ -593,13 +600,25 @@
                                 </tbody>
                             </table>
                         </div>
+
+                        @if($items->hasPages())
+                            <div class="d-flex justify-content-center mt-3">
+                                {{ $items->links() }}
+                            </div>
+                        @endif
                     @endif
 
                     <script>
                     document.addEventListener('DOMContentLoaded', function(){
                         var periodSelect = document.getElementById('print_period');
                         var container = document.getElementById('print_time_container');
-                        var initialDate = document.getElementById('print_tanggal').value || new Date().toISOString().slice(0,10);
+                        var printTanggalInput = document.getElementById('print_tanggal');
+
+                        if (!periodSelect || !container) {
+                            return;
+                        }
+
+                        var initialDate = (printTanggalInput && printTanggalInput.value) || new Date().toISOString().slice(0,10);
                         var user = {!! json_encode(auth()->user()->hasRole('Siswa') ? ['siswa'=>true,'kelas_id'=>auth()->user()->siswa->kelas_id ?? null] : ['siswa'=>false]) !!};
 
                         function isoDate(d) {
@@ -718,10 +737,10 @@
                         if (!btn) return;
                         btn.addEventListener('click', function(e){
                             e.preventDefault();
-                            var period = document.getElementById('print_period').value;
+                            var period = periodSelect ? periodSelect.value : 'daily';
                             var tanggal = '';
                             if (period === 'daily') {
-                                tanggal = (document.getElementById('print_tanggal') || {value: initialDate}).value;
+                                tanggal = (printTanggalInput || { value: initialDate }).value || initialDate;
                             } else if (period === 'weekly') {
                                 var sel = document.getElementById('print_week');
                                 tanggal = sel ? sel.value : initialDate;
@@ -773,10 +792,10 @@
                         if (exportBtn) {
                             exportBtn.addEventListener('click', function(e){
                                 e.preventDefault();
-                                var period = document.getElementById('print_period').value;
+                                var period = periodSelect ? periodSelect.value : 'daily';
                                 var tanggal = '';
                                 if (period === 'daily') {
-                                    tanggal = (document.getElementById('print_tanggal') || {value: initialDate}).value;
+                                    tanggal = (printTanggalInput || { value: initialDate }).value || initialDate;
                                 } else if (period === 'weekly') {
                                     var sel = document.getElementById('print_week');
                                     tanggal = sel ? sel.value : initialDate;

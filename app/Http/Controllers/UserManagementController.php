@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\Guru;
 use App\Models\KepalaSekolah;
 use App\Models\Siswa;
+use App\Models\TenagaPendidikan;
 use App\Exports\UsersExport;
 use App\Imports\UsersImport;
 use Illuminate\Http\Request;
@@ -18,14 +19,22 @@ class UserManagementController extends Controller
 {
     public function edit(User $user)
     {
+        $user->load('tenagaPendidikans');
         $roles = Role::orderBy('role_name')->get();
-        $guru = Guru::orderBy('nama')->get();
-        return view('user_management.edit', compact('user', 'roles', 'guru'));
+        $guru = Guru::with('user')->orderBy('nama')->get();
+        $kepala = KepalaSekolah::with('guru')->orderBy('nama')->get();
+        $siswa = Siswa::orderBy('nama')->get();
+        $tenagaPendidikan = TenagaPendidikan::orderBy('nama')->get();
+        return view('user_management.edit', compact('user', 'roles', 'guru', 'kepala', 'siswa', 'tenagaPendidikan'));
     }
 
     public function update(Request $request, User $user)
     {
         $data = $request->all();
+        $data['tenaga_pendidikan_ids'] = array_values(array_filter(
+            (array) ($data['tenaga_pendidikan_ids'] ?? (isset($data['tenaga_pendidikan_id']) ? [$data['tenaga_pendidikan_id']] : [])),
+            fn ($id) => $id !== null && $id !== ''
+        ));
         $validator = Validator::make($data, [
             'name' => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'max:50', 'unique:users,username,' . $user->id],
@@ -33,7 +42,19 @@ class UserManagementController extends Controller
             'role_id' => ['required', 'exists:roles,id'],
             'is_active' => ['required', 'boolean'],
             'guru_id' => ['nullable', 'exists:guru,id'],
+            'tenaga_pendidikan_ids' => ['nullable', 'array'],
+            'tenaga_pendidikan_ids.*' => ['integer', 'distinct', 'exists:tenaga_pendidikan,id'],
         ]);
+        $role = Role::find($data['role_id'] ?? null);
+        $validator->after(function ($validator) use ($role, $data) {
+            if (
+                $role
+                && in_array($role->role_name, ['Tenaga Pendidikan', 'Kepala Tata Usaha'], true)
+                && empty($data['tenaga_pendidikan_ids'])
+            ) {
+                $validator->errors()->add('tenaga_pendidikan_ids', 'Pilih minimal satu tenaga pendidikan untuk peran ini.');
+            }
+        });
 
         if ($validator->fails()) {
             return back()->withErrors($validator)->withInput();
@@ -44,11 +65,13 @@ class UserManagementController extends Controller
         $user->email = $data['email'] ?? null;
         $user->role_id = $data['role_id'];
         $user->guru_id = $data['guru_id'] ?? null;
+        $user->tenaga_pendidikan_id = $data['tenaga_pendidikan_ids'][0] ?? null;
         $user->is_active = $data['is_active'];
         if (!empty($data['password'])) {
             $user->password = Hash::make($data['password']);
         }
         $user->save();
+        $user->tenagaPendidikans()->sync($data['tenaga_pendidikan_ids']);
 
         return redirect()->route('users.index')->with('success', 'Akun berhasil diperbarui.');
     }
@@ -88,6 +111,7 @@ class UserManagementController extends Controller
         $guru = Guru::with('user')->orderBy('nama')->get();
         $kepala = KepalaSekolah::with('guru')->orderBy('nama')->get();
         $siswa = Siswa::orderBy('nama')->get();
+        $tenagaPendidikan = TenagaPendidikan::orderBy('nama')->get();
 
         $defaultRoleId = null;
         $roleParam = $request->query('role');
@@ -98,12 +122,16 @@ class UserManagementController extends Controller
             }
         }
 
-        return view('user_management.create', compact('roles', 'guru', 'kepala', 'siswa', 'defaultRoleId'));
+        return view('user_management.create', compact('roles', 'guru', 'kepala', 'siswa', 'tenagaPendidikan', 'defaultRoleId'));
     }
 
     public function store(Request $request)
     {
         $data = $request->all();
+        $data['tenaga_pendidikan_ids'] = array_values(array_filter(
+            (array) ($data['tenaga_pendidikan_ids'] ?? (isset($data['tenaga_pendidikan_id']) ? [$data['tenaga_pendidikan_id']] : [])),
+            fn ($id) => $id !== null && $id !== ''
+        ));
 
         $guru = isset($data['guru_id']) ? Guru::with('user')->find($data['guru_id']) : null;
         $existingGuruUser = $guru?->user;
@@ -116,6 +144,8 @@ class UserManagementController extends Controller
             'guru_id' => ['nullable', 'exists:guru,id'],
             'kepala_sekolah_id' => ['nullable', 'exists:kepala_sekolah,id'],
             'siswa_id' => ['nullable', 'exists:siswa,id'],
+            'tenaga_pendidikan_ids' => ['nullable', 'array'],
+            'tenaga_pendidikan_ids.*' => ['integer', 'distinct', 'exists:tenaga_pendidikan,id'],
         ];
 
         if ($existingGuruUser) {
@@ -147,8 +177,12 @@ class UserManagementController extends Controller
                 $validator->errors()->add('kepala_sekolah_id', 'Pilih kepala sekolah untuk peran ini.');
             }
 
-            if (str_contains($roleName, 'Guru') && empty($data['guru_id'])) {
+            if ((str_contains($roleName, 'Guru') || $roleName === 'Pengawas Pembina') && empty($data['guru_id'])) {
                 $validator->errors()->add('guru_id', 'Pilih guru untuk peran guru.');
+            }
+
+            if (in_array($roleName, ['Tenaga Pendidikan', 'Kepala Tata Usaha'], true) && empty($data['tenaga_pendidikan_ids'])) {
+                $validator->errors()->add('tenaga_pendidikan_ids', 'Pilih minimal satu tenaga pendidikan untuk peran ini.');
             }
         });
 
@@ -166,17 +200,19 @@ class UserManagementController extends Controller
             $existingGuruUser->guru_id = $data['guru_id'] ?? null;
             $existingGuruUser->kepala_sekolah_id = $data['kepala_sekolah_id'] ?? null;
             $existingGuruUser->siswa_id = $data['siswa_id'] ?? null;
+            $existingGuruUser->tenaga_pendidikan_id = $data['tenaga_pendidikan_ids'][0] ?? null;
 
             if (! empty($data['password'])) {
                 $existingGuruUser->password = Hash::make($data['password']);
             }
 
             $existingGuruUser->save();
+            $existingGuruUser->tenagaPendidikans()->sync($data['tenaga_pendidikan_ids']);
 
             return redirect()->route('users.index')->with('success', 'Akun guru berhasil diperbarui menjadi ' . ($role?->role_name ?? 'pengguna baru') . '.');
         }
 
-        User::create([
+        $user = User::create([
             'name' => $data['name'],
             'nip' => $data['nip'] ?? null,
             'username' => $data['username'],
@@ -187,7 +223,9 @@ class UserManagementController extends Controller
             'guru_id' => $data['guru_id'] ?? null,
             'kepala_sekolah_id' => $data['kepala_sekolah_id'] ?? null,
             'siswa_id' => $data['siswa_id'] ?? null,
+            'tenaga_pendidikan_id' => $data['tenaga_pendidikan_ids'][0] ?? null,
         ]);
+        $user->tenagaPendidikans()->sync($data['tenaga_pendidikan_ids']);
 
         return redirect()->route('users.index')->with('success', 'Akun berhasil dibuat.');
     }

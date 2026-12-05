@@ -17,12 +17,16 @@ class AbsensiGuru extends Model
         'tanggal',
         'status',
         'keterangan',
+        'bukti_path',
+        'bukti_token',
+        'kepegawaian_verified_at',
         'tahun_ajaran_id',
         'semester_id',
     ];
 
     protected $casts = [
         'tanggal' => 'date',
+        'kepegawaian_verified_at' => 'datetime',
     ];
 
     public function guru()
@@ -33,5 +37,10 @@ class AbsensiGuru extends Model
     public function pencatat()
     {
         return $this->belongsTo(Guru::class, 'pencatat_guru_id');
+    }
+
+    public function logs()
+    {
+        return $this->hasMany(AbsensiGuruLog::class, 'absensi_guru_id')->orderBy('created_at');
     }
 }
