@@ -3,10 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\ApiKey;
+use App\Models\Ekstrakurikuler;
 use App\Models\Guru;
+use App\Models\JadwalKbm;
+use App\Models\JamBelajar;
 use App\Models\Kelas;
 use App\Models\MataPelajaran;
+use App\Models\Role;
 use App\Models\Semester;
+use App\Models\Sekolah;
+use App\Models\KepalaSekolah;
 use App\Models\Siswa;
 use App\Models\TahunAjaran;
 use App\Models\TugasGuru;
@@ -19,6 +25,60 @@ use Tests\TestCase;
 class CbtMasterDataTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_master_data_export_includes_school_profile(): void
+    {
+        $apiKey = $this->createApiKey();
+        Sekolah::create([
+            'nama_sekolah' => 'SMA Negeri 1 Pontang',
+            'npsn' => '20605092',
+            'alamat' => 'Jl. Raya Pontang',
+            'kelurahan' => 'Carenang',
+            'kecamatan' => 'Pontang',
+            'kota' => 'Serang',
+            'provinsi' => 'Banten',
+            'kode_pos' => '42192',
+            'jenjang' => 'SMA',
+            'status' => 'Negeri',
+        ]);
+        KepalaSekolah::create([
+            'nama' => 'EDI KOCOWAHONO',
+            'nip' => '196807211995121003',
+            'tanggal_mulai_jabatan' => '2025-01-01',
+            'status' => 'Aktif',
+        ]);
+
+        $this->getJson('/api/cbt/master-data', ['X-API-Key' => $apiKey])
+            ->assertOk()
+            ->assertJsonPath('sekolah.nama_sekolah', 'SMA Negeri 1 Pontang')
+            ->assertJsonPath('sekolah.npsn', '20605092')
+            ->assertJsonPath('sekolah.kelurahan', 'Carenang')
+            ->assertJsonPath('kepala_sekolah.nama', 'EDI KOCOWAHONO')
+            ->assertJsonPath('kepala_sekolah.nip', '196807211995121003');
+    }
+
+    public function test_master_data_export_includes_minimal_extracurricular_data(): void
+    {
+        $apiKey = $this->createApiKey();
+        $teacher = Guru::create([
+            'nip' => '198001012005011001',
+            'nama' => 'Guru Pembina',
+            'is_active' => true,
+        ]);
+        Ekstrakurikuler::create([
+            'nama' => 'Pramuka',
+            'deskripsi' => 'Deskripsi internal',
+            'status' => 'aktif',
+            'guru_id' => $teacher->id,
+        ]);
+
+        $this->getJson('/api/master-data', ['X-API-Key' => $apiKey])
+            ->assertOk()
+            ->assertJsonPath('ekstrakurikuler.0.nama', 'Pramuka')
+            ->assertJsonPath('ekstrakurikuler.0.status', 'aktif')
+            ->assertJsonPath('ekstrakurikuler.0.guru.nip', '198001012005011001')
+            ->assertJsonMissingPath('ekstrakurikuler.0.deskripsi');
+    }
 
     public function test_master_data_export_requires_api_key(): void
     {
@@ -92,6 +152,10 @@ class CbtMasterDataTest extends TestCase
             ->assertJsonPath('source', 'simadis')
             ->assertJsonPath('schema_version', 1)
             ->assertJsonPath('password_included', false)
+            ->assertJsonPath('users.data.0.simadis_user_id', (string) $teacherUser->id)
+            ->assertJsonPath('users.data.0.username', $teacherUser->username)
+            ->assertJsonPath('users.data.0.guru.simadis_id', (string) $teacher->id)
+            ->assertJsonPath('users.data.0.guru.nip', $teacher->nip)
             ->assertJsonPath('guru.data.0.simadis_id', (string) $teacher->id)
             ->assertJsonPath('guru.data.0.simadis_user_id', (string) $teacherUser->id)
             ->assertJsonPath('guru.data.0.nip', '198001012005011001')
@@ -111,6 +175,33 @@ class CbtMasterDataTest extends TestCase
         $response->assertJsonMissingPath('siswa.data.0.password');
         $response->assertJsonMissingPath('guru.data.0.email');
         $response->assertJsonMissingPath('siswa.data.0.email');
+        $response->assertJsonMissingPath('users.data.0.password');
+        $response->assertJsonMissingPath('users.data.0.email');
+    }
+
+    public function test_user_account_export_includes_all_roles_and_does_not_export_credentials(): void
+    {
+        $apiKey = $this->createApiKey();
+        $primaryRole = Role::create(['role_name' => 'Guru']);
+        $additionalRole = Role::create(['role_name' => 'Wali Kelas']);
+        $user = User::factory()->create([
+            'name' => 'Guru Sinkronisasi',
+            'username' => 'guru.sync',
+            'role_id' => $primaryRole->id,
+            'password' => 'must-not-be-exported',
+            'is_active' => true,
+        ]);
+        $user->roles()->attach($additionalRole->id);
+
+        $this->getJson('/api/cbt/master-data?per_page=10', [
+            'X-API-Key' => $apiKey,
+        ])->assertOk()
+            ->assertJsonPath('users.data.0.simadis_user_id', (string) $user->id)
+            ->assertJsonPath('users.data.0.username', 'guru.sync')
+            ->assertJsonPath('users.data.0.roles.0', 'Guru')
+            ->assertJsonPath('users.data.0.roles.1', 'Wali Kelas')
+            ->assertJsonMissingPath('users.data.0.password')
+            ->assertJsonMissingPath('users.data.0.email');
     }
 
     public function test_student_photo_export_is_api_key_protected_and_returns_the_current_profile_photo(): void
@@ -133,11 +224,13 @@ class CbtMasterDataTest extends TestCase
             'username' => 'siswa.foto',
             'siswa_id' => $student->id,
             'foto' => 'user_photos/siswa.png',
+            'status_foto' => 'layak',
             'is_active' => true,
         ]);
 
         $this->getJson('/api/cbt/master-data', ['X-API-Key' => $apiKey])
             ->assertOk()
+            ->assertJsonPath('siswa.data.0.status_foto', 'layak')
             ->assertJsonPath('siswa.data.0.foto_available', true);
 
         $this->get('/api/cbt/students/' . $student->id . '/photo')
@@ -148,6 +241,39 @@ class CbtMasterDataTest extends TestCase
             ->assertHeader('Content-Type', 'image/png')
             ->assertHeader('X-Content-Type-Options', 'nosniff')
             ->assertStreamedContent($photo);
+
+        $student->user->update(['status_foto' => 'tidak_layak']);
+        $this->getJson('/api/cbt/master-data', ['X-API-Key' => $apiKey])
+            ->assertOk()
+            ->assertJsonPath('siswa.data.0.status_foto', 'tidak_layak')
+            ->assertJsonPath('siswa.data.0.foto_available', false);
+        $this->get('/api/cbt/students/' . $student->id . '/photo', ['X-API-Key' => $apiKey])
+            ->assertNotFound();
+    }
+
+    public function test_student_photo_export_only_exposes_a_photo_after_it_is_approved(): void
+    {
+        Storage::fake('public');
+        $apiKey = $this->createApiKey();
+        $student = Siswa::create([
+            'nis' => '54321',
+            'nisn' => '0098765432',
+            'nama' => 'Siswa Menunggu',
+            'status_aktif' => true,
+        ]);
+        Storage::disk('public')->put('user_photos/menunggu.png', 'image');
+        User::factory()->create([
+            'siswa_id' => $student->id,
+            'foto' => 'user_photos/menunggu.png',
+            'status_foto' => 'menunggu',
+        ]);
+
+        $this->getJson('/api/cbt/master-data', ['X-API-Key' => $apiKey])
+            ->assertOk()
+            ->assertJsonPath('siswa.data.0.status_foto', 'menunggu')
+            ->assertJsonPath('siswa.data.0.foto_available', false);
+        $this->get('/api/cbt/students/' . $student->id . '/photo', ['X-API-Key' => $apiKey])
+            ->assertNotFound();
     }
 
     public function test_student_photo_export_marks_a_missing_source_file_as_unavailable(): void
@@ -192,6 +318,7 @@ class CbtMasterDataTest extends TestCase
             'username' => 'siswa.foto',
             'siswa_id' => $student->id,
             'foto' => 'user_photos/siswa.png',
+            'status_foto' => 'layak',
             'is_active' => true,
         ]);
 
@@ -281,13 +408,38 @@ class CbtMasterDataTest extends TestCase
             'tingkat_kelas' => '10',
             'jurusan' => 'RPL',
         ]);
-        $assignment = TugasGuru::create([
+        $year = TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
+        $semester = Semester::create([
+            'tahun_ajaran_id' => $year->id,
+            'nama_semester' => 'Ganjil',
+            'is_active' => true,
+        ]);
+        $jam = JamBelajar::create([
+            'hari' => 'Senin',
+            'urutan' => 1,
+            'jam_mulai' => '07:00:00',
+            'jam_selesai' => '07:45:00',
+            'jenis' => 'KBM',
+        ]);
+        // Tugas_guru tanpa jadwal KBM tidak boleh ikut diekspor ke CBT.
+        TugasGuru::create([
             'guru_id' => $teacher->id,
             'mata_pelajaran_id' => $subject->id,
             'tingkat_kelas' => '10',
             'kelas_id' => $class->id,
             'is_active' => true,
         ]);
+        JadwalKbm::create([
+            'kelas_id' => $class->id,
+            'guru_id' => $teacher->id,
+            'mata_pelajaran_id' => $subject->id,
+            'jam_belajar_id' => $jam->id,
+            'hari' => 'Senin',
+            'jam_ke' => 1,
+            'tahun_ajaran_id' => $year->id,
+            'semester_id' => $semester->id,
+        ]);
+        $simadisId = $teacher->id . '-' . $subject->id . '-' . $class->id;
 
         $this->getJson('/api/cbt/teaching-data?per_page=10', [
             'X-API-Key' => $apiKey,
@@ -297,11 +449,13 @@ class CbtMasterDataTest extends TestCase
             ->assertJsonPath('assignment_period_available', false)
             ->assertJsonPath('mata_pelajaran.data.0.kode_mapel', 'MTK')
             ->assertJsonPath('mata_pelajaran.data.0.nama_mapel', 'Matematika')
-            ->assertJsonPath('penugasan.data.0.simadis_id', (string) $assignment->id)
+            ->assertJsonPath('penugasan.pagination.total', 1)
+            ->assertJsonPath('penugasan.data.0.simadis_id', $simadisId)
+            ->assertJsonPath('penugasan.data.0.tingkat_kelas', '10')
             ->assertJsonPath('penugasan.data.0.guru.nip', '198001012005011001')
             ->assertJsonPath('penugasan.data.0.mata_pelajaran.kode_mapel', 'MTK')
             ->assertJsonPath('penugasan.data.0.kelas.kode_kelas', 'X-RPL-1')
-            ->assertJsonPath('limitations.assignment_period', 'SIMADIS teaching assignments are not linked to an academic year or semester.')
+            ->assertJsonPath('limitations.assignment_period', 'Penugasan diambil dari jadwal KBM SIMADIS pada tahun ajaran dan semester aktif.')
             ->assertJsonPath('limitations.cbt_assignment_structure', 'Garuda CBT stores teacher subject assignments in serialized jabatan_guru fields; normalized mapping requires manual review.');
     }
 

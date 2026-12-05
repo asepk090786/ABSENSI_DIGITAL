@@ -172,6 +172,30 @@
                     </div>
                     @if($isSiswaOfficer)
                         <div class="col-6 col-md-3">
+                            <a href="{{ route('siswa.laporan_guru.create') }}" class="quick-menu-card">
+                                <div class="qm-icon" style="background:#dc2626;"><i class="ti ti-alert-triangle"></i></div>
+                                <div class="qm-label">Lapor Guru Tidak Masuk</div>
+                            </a>
+                        </div>
+                    @endif
+                    @if($isSiswaOfficer)
+                        <div class="col-6 col-md-3">
+                            <a href="{{ route('siswa.laporan_pelanggaran.create') }}" class="quick-menu-card">
+                                <div class="qm-icon" style="background:#b45309;"><i class="ti ti-report"></i></div>
+                                <div class="qm-label">Lapor Pelanggaran Siswa</div>
+                            </a>
+                        </div>
+                    @endif
+                    @if($isSiswaOfficer)
+                        <div class="col-6 col-md-3">
+                            <a href="{{ route('inbox.index') }}" class="quick-menu-card">
+                                <div class="qm-icon" style="background:#2563eb;"><i class="ti ti-inbox"></i></div>
+                                <div class="qm-label">Inbox Laporan</div>
+                            </a>
+                        </div>
+                    @endif
+                    @if($isSiswaOfficer)
+                        <div class="col-6 col-md-3">
                             <a href="{{ route('agenda_kelas.create', ['kelas_id' => auth()->user()->siswa->kelas_id ?? '']) }}" class="quick-menu-card">
                                 <div class="qm-icon" style="background:#ef4444;"><i class="ti ti-plus"></i></div>
                                 <div class="qm-label">Buat Agenda</div>

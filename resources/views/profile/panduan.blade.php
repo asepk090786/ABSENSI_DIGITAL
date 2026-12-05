@@ -186,7 +186,7 @@
                             <div class="timeline-badge bg-green-lt"></div>
                             <div class="timeline-time">Profil</div>
                             <div class="timeline-title">Kelola akun</div>
-                            <div class="timeline-text">Ubah data diri, foto profil, dan password.</div>
+                            <div class="timeline-text">Ubah data diri, foto profil, dan password. Jika foto siswa tidak memenuhi ketentuan kriteria foto profil di SIMADIS, foto default digunakan dan siswa wajib mengunggah foto baru. Foto baru langsung digunakan dengan tanda dalam proses verifikasi hingga dinilai oleh admin atau wali kelas.</div>
                         </div>
                     </div>
                 </div>

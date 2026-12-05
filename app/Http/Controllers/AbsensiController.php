@@ -2459,6 +2459,15 @@ class AbsensiController extends Controller
 
                     if ($existingAbsensiPerHari->isNotEmpty() && $overwriteExisting) {
                         $existingIds = $existingAbsensiPerHari->pluck('id');
+                        AbsensiSiswa::whereIn('absensi_kelas_id', $existingIds)->get()
+                            ->each(function (AbsensiSiswa $attendance) {
+                                app(\App\Services\AttendanceChangeLog::class)->recordModelChange(
+                                    $attendance,
+                                    'hapus',
+                                    $attendance->getAttributes(),
+                                    []
+                                );
+                            });
                         AbsensiSiswa::whereIn('absensi_kelas_id', $existingIds)->delete();
 
                         if (Schema::hasTable('laporan_siswa_guru') && Schema::hasColumn('laporan_siswa_guru', 'absensi_kelas_id')) {
@@ -2507,6 +2516,15 @@ class AbsensiController extends Controller
                             'status_kelas' => $validated['status_kelas'] ?? null,
                         ]);
 
+                        AbsensiSiswa::where('absensi_kelas_id', $existingAbsensi->id)->get()
+                            ->each(function (AbsensiSiswa $attendance) {
+                                app(\App\Services\AttendanceChangeLog::class)->recordModelChange(
+                                    $attendance,
+                                    'hapus',
+                                    $attendance->getAttributes(),
+                                    []
+                                );
+                            });
                         AbsensiSiswa::where('absensi_kelas_id', $existingAbsensi->id)->delete();
                         $absensi = $existingAbsensi;
                         $updatedCount++;
@@ -3481,7 +3499,16 @@ class AbsensiController extends Controller
         try {
             DB::beginTransaction();
 
-            $deletedSiswa = AbsensiSiswa::whereIn('absensi_kelas_id', $absensiIds)->count();
+            $attendanceRecords = AbsensiSiswa::whereIn('absensi_kelas_id', $absensiIds)->get();
+            $deletedSiswa = $attendanceRecords->count();
+            $attendanceRecords->each(function (AbsensiSiswa $attendance) {
+                app(\App\Services\AttendanceChangeLog::class)->recordModelChange(
+                    $attendance,
+                    'hapus',
+                    $attendance->getAttributes(),
+                    []
+                );
+            });
             AbsensiSiswa::whereIn('absensi_kelas_id', $absensiIds)->delete();
 
             if (Schema::hasTable('laporan_siswa_guru') && Schema::hasColumn('laporan_siswa_guru', 'absensi_kelas_id')) {
@@ -3526,7 +3553,7 @@ class AbsensiController extends Controller
             }
 
             $siswa = \App\Models\Siswa::with(['user' => function ($query) {
-                    $query->select('id', 'siswa_id', 'foto');
+                    $query->select('id', 'siswa_id', 'foto', 'status_foto');
                 }])
                 ->where('kelas_id', $kelasId)
                 ->where('status_aktif', 1)
@@ -3546,6 +3573,8 @@ class AbsensiController extends Controller
                         $fotoUrl = str_contains($fotoPath, '://')
                             ? $fotoPath
                             : \Storage::disk('public')->url($fotoPath);
+                    } elseif ($siswa->user?->status_foto === 'tidak_layak') {
+                        $fotoUrl = asset('images/default-avatar-' . ($siswa->jenis_kelamin === 'P' ? 'female' : 'male') . '.svg');
                     }
 
                     return [

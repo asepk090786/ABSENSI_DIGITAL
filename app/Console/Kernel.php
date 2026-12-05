@@ -21,21 +21,21 @@ class Kernel extends ConsoleKernel
         try {
             $settings = new SettingsManager();
             if ($settings->get('backup.enabled', false)) {
-                $time = $settings->get('backup.time', '02:00');
                 $format = $settings->get('backup.format', 'zip');
+                $command = 'db:backup --format=' . ($format === 'zip' ? 'zip' : 'sql');
 
-                // Keep existing daily backup behavior intact.
-                $schedule->command('db:backup --format=' . ($format === 'zip' ? 'zip' : 'sql'))
-                    ->dailyAt($time)
-                    ->withoutOverlapping();
-
-                // Additional backup interval during working hours: every 15 minutes from 07:00 to 15:00.
-                $schedule->command('db:backup --format=' . ($format === 'zip' ? 'zip' : 'sql'))
-                    ->cron('*/15 7-15 * * *')
-                    ->withoutOverlapping();
+                foreach (['06:00', '12:00', '17:00'] as $time) {
+                    $schedule->command($command)
+                        ->dailyAt($time)
+                        ->timezone('Asia/Jakarta')
+                        ->withoutOverlapping()
+                        ->appendOutputTo(storage_path('logs/database-backup.log'));
+                }
             }
         } catch (\Throwable $e) {
-            // ignore scheduling errors
+            \Log::error('Gagal mendaftarkan jadwal backup database otomatis.', [
+                'exception' => $e,
+            ]);
         }
 
         $schedule->command('sso:prune-expired-tickets')
@@ -44,6 +44,11 @@ class Kernel extends ConsoleKernel
 
         $schedule->command('sso:integration-status')
             ->dailyAt('03:30')
+            ->withoutOverlapping();
+
+        // Guru yang belum diinput absensinya oleh Guru Piket setelah pukul 16.00 dicatat Tanpa Keterangan.
+        $schedule->command('absensi-guru:tandai-belum-diinput')
+            ->dailyAt('16:00')
             ->withoutOverlapping();
     }
 

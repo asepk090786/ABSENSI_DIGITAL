@@ -97,6 +97,9 @@
                                                     @else
                                                         <span class="text-muted small">File tidak tersedia</span>
                                                     @endif
+                                                    @if(($module['status'] ?? null) === 'published' && !empty($module['kelas_id']) && !empty($module['mata_pelajaran_id']))
+                                                        <a href="{{ route('public.perencanaan-pembelajaran', ['kelas_id' => $module['kelas_id'], 'mata_pelajaran_id' => $module['mata_pelajaran_id']]) }}" class="btn btn-sm btn-outline-success" target="_blank" rel="noopener">Link Publik</a>
+                                                    @endif
                                                     <button type="button" class="btn btn-sm btn-outline-warning btn-comment-module" data-module-id="{{ $module['id'] ?? $moduleIndex }}" data-comment-url="{{ route('rencana_pembelajaran.comment.store', $module['id'] ?? $moduleIndex) }}">Komentar</button>
                                                 </div>
                                             @endforeach
@@ -132,6 +135,9 @@
                                         <td>
                                             <button type="button" class="btn btn-sm btn-outline-secondary btn-view-module" data-pdf-url="{{ !empty($module['is_pdf']) ? ($module['doc_url'] ?? '') : '' }}" data-module='@json($module)'>View</button>
                                             <a href="{{ route('rencana_pembelajaran.edit', $module['id'] ?? $index) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                            @if(($module['status'] ?? null) === 'published' && !empty($module['kelas_id']) && !empty($module['mata_pelajaran_id']))
+                                                <a href="{{ route('public.perencanaan-pembelajaran', ['kelas_id' => $module['kelas_id'], 'mata_pelajaran_id' => $module['mata_pelajaran_id']]) }}" class="btn btn-sm btn-outline-success" target="_blank" rel="noopener">Link Publik</a>
+                                            @endif
                                             <form action="{{ route('rencana_pembelajaran.destroy', $module['id'] ?? $index) }}" method="POST" class="d-inline" onsubmit="return confirm('Hapus modul ajar ini?');">
                                                 @csrf
                                                 @method('DELETE')

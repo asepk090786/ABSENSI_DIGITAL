@@ -130,6 +130,11 @@
                 <div class="text-muted">Kelola absensi kehadiran guru</div>
             </div>
             <div class="col-auto">
+                @if(request()->routeIs('admin.absensi_guru.*') && request()->user()->hasAssignedRole('Admin'))
+                <a href="{{ route('admin.absensi_guru.audit') }}" class="btn btn-outline-secondary me-1">
+                    <i class="ti ti-history me-1"></i>Log Perubahan
+                </a>
+                @endif
                 <a href="{{ route($routePrefix . '.laporan') }}" class="btn btn-outline-info">
                     <i class="ti ti-report me-1"></i>Laporan
                 </a>
@@ -251,6 +256,9 @@
                         <th>Nama Guru</th>
                         <th>NIP</th>
                         <th style="width: 15%;">Status</th>
+                        @if($canVerifyPengajuan)
+                        <th>Pengajuan</th>
+                        @endif
                         <th>Keterangan</th>
                         <th style="width: 15%;">Aksi</th>
                     </tr>
@@ -293,11 +301,49 @@
                             @else
                                 <span class="status-badge status-belum">Belum Absensi</span>
                             @endif
+                            @if(request()->routeIs('piket.absensi_guru.*') && $absensi?->kepegawaian_verified_at)
+                                <div class="mt-1">
+                                    <span class="badge bg-success">Terverifikasi Bagian Kepegawaian</span>
+                                </div>
+                            @endif
                         </td>
+                        @if($canVerifyPengajuan)
+                        <td>
+                            @forelse($pengajuanByGuru->get($g->id, collect()) as $itemPengajuan)
+                                <div class="border rounded p-2 mb-2">
+                                    <div class="fw-semibold">
+                                        {{ \App\Models\PengajuanAbsensiGuru::STATUS_ABSENSI_OPTIONS[$itemPengajuan->status_absensi] }}
+                                    </div>
+                                    <div class="small">{{ $itemPengajuan->keterangan }}</div>
+                                    <div class="small text-muted">
+                                        Diajukan {{ $itemPengajuan->pemohon?->name ?? $g->nama }}
+                                        {{ $itemPengajuan->created_at->format('d/m/Y H:i') }}
+                                    </div>
+                                    @if($itemPengajuan->bukti_path)
+                                        <a href="{{ route('admin.absensi_guru.pengajuan.bukti', $itemPengajuan) }}" class="btn btn-sm btn-outline-primary mt-2">Lihat Bukti</a>
+                                    @endif
+                                    <div class="d-flex gap-1 mt-2">
+                                        @foreach(['disetujui' => 'Setujui', 'ditolak' => 'Tolak'] as $keputusan => $label)
+                                            <form method="POST" action="{{ route('admin.absensi_guru.pengajuan.verifikasi', $itemPengajuan) }}"
+                                                onsubmit="return confirm('{{ $label }} pengajuan {{ strtolower(\App\Models\PengajuanAbsensiGuru::STATUS_ABSENSI_OPTIONS[$itemPengajuan->status_absensi]) }} ini?');">
+                                                @csrf
+                                                <input type="hidden" name="keputusan" value="{{ $keputusan }}">
+                                                <button type="submit" class="btn btn-sm {{ $keputusan === 'disetujui' ? 'btn-success' : 'btn-outline-danger' }}">
+                                                    {{ $label }}
+                                                </button>
+                                            </form>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @empty
+                                <span class="text-muted">-</span>
+                            @endforelse
+                        </td>
+                        @endif
                         <td>
                             @php $jadwalItems = $jadwalPerGuru->get($g->id, collect()); @endphp
                             @php $isLocked = $absensiLocks->has($g->id); @endphp
-                            @if($isLocked)
+                            @if($isLocked && $canManageLocks)
                                 <span class="badge bg-warning text-dark">Terkunci Admin</span>
                             @endif
                             @if($jadwalItems->isNotEmpty())
@@ -320,27 +366,7 @@
                                     <i class="ti ti-paperclip me-1"></i>Lihat bukti
                                 </a>
                             @endif
-                            @if($showAbsensiAudit && $absensi?->logs?->isNotEmpty())
-                                @foreach($absensi->logs as $log)
-                                <div class="absensi-audit-log">
-                                    <span>{{ $log->created_at->format('d/m/Y H:i') }}</span><br>
-                                    @if($log->old_status)
-                                        {{ $log->actor_name }} mengubah status:
-                                        {{ $statusLabels[$log->old_status] ?? ucfirst(str_replace('_', ' ', $log->old_status)) }}
-                                        &rarr; {{ $statusLabels[$log->new_status] ?? ucfirst(str_replace('_', ' ', $log->new_status)) }}
-                                    @else
-                                        {{ $log->actor_name }} menginput absensi:
-                                        {{ $statusLabels[$log->new_status] ?? ucfirst(str_replace('_', ' ', $log->new_status)) }}
-                                    @endif
-                                </div>
-                                @endforeach
-                            @elseif($showAbsensiAudit && $absensi?->pencatat)
-                                <div class="absensi-audit-log">
-                                    {{ $absensi->pencatat->nama }} menginput absensi:
-                                    {{ $statusLabels[$absensi->status] ?? ucfirst(str_replace('_', ' ', $absensi->status)) }}
-                                </div>
-                            @endif
-                            @if($jadwalItems->isEmpty() && !$absensi?->keterangan && (!$showAbsensiAudit || (!$absensi?->logs?->isNotEmpty() && !$absensi?->pencatat)))
+                            @if($jadwalItems->isEmpty() && !$absensi?->keterangan && true)
                                 <div class="keterangan-absensi">-</div>
                             @endif
                         </td>
@@ -366,6 +392,12 @@
                                     data-bukti-url="{{ $absensi?->bukti_token ? route('public.absensi-guru.evidence', $absensi->bukti_token) : '' }}">
                                     <i class="ti {{ $absensi && $showAbsensiAudit ? 'ti-edit' : 'ti-pencil' }} me-1"></i>{{ $absensi && $showAbsensiAudit ? 'Edit' : 'Input' }}
                                 </button>
+                                @if($absensi && $canViewAuditLog)
+                                <button type="button" class="btn btn-sm btn-outline-info"
+                                    data-bs-toggle="modal" data-bs-target="#modalLogAbsensi-{{ $absensi->id }}">
+                                    <i class="ti ti-history me-1"></i>Detail
+                                </button>
+                                @endif
                                 @if($absensi)
                                 <form method="POST" action="{{ route($routePrefix . '.delete') }}" class="d-inline"
                                     onsubmit="return confirm('Hapus absensi ini?');">
@@ -385,7 +417,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="6" class="text-center text-muted py-4">
+                        <td colspan="{{ $canVerifyPengajuan ? 7 : 6 }}" class="text-center text-muted py-4">
                             Tidak ada guru yang cocok dengan kriteria pencarian.
                         </td>
                     </tr>
@@ -447,7 +479,7 @@
                         <textarea class="form-control" name="keterangan" rows="3" placeholder="Contoh: Sakit flu, izin acara keluarga, dll"></textarea>
                     </div>
                     <div class="mb-3" id="buktiAbsensiGroup" hidden>
-                        <label class="form-label" for="buktiAbsensiInput">Upload bukti dukung (opsional)</label>
+                        <label class="form-label" for="buktiAbsensiInput">Upload bukti dukung {{ request()->routeIs('piket.absensi_guru.*') ? '(wajib untuk Sakit/Izin; tanpa bukti otomatis menjadi Tanpa Keterangan)' : '(opsional)' }}</label>
                         <input type="file" class="form-control" id="buktiAbsensiInput" name="bukti" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
                         <div class="form-hint">Format PDF, JPEG, atau PNG; maksimal 5 MB. Tautan publik akan tercantum di laporan rekap absensi.</div>
                         <a id="buktiAbsensiExisting" class="d-none mt-2" href="#" target="_blank" rel="noopener">Buka bukti yang tersimpan</a>
@@ -463,6 +495,66 @@
         </div>
     </div>
 </div>
+
+@if($canViewAuditLog)
+@foreach($guru as $g)
+@php($absensiLog = $absensiHariIni->get($g->id))
+@if($absensiLog)
+<div class="modal fade" id="modalLogAbsensi-{{ $absensiLog->id }}" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Log Absensi: {{ $g->nama }} ({{ \Carbon\Carbon::parse($tanggal)->format('d/m/Y') }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle">
+                        <thead>
+                            <tr><th>Waktu</th><th>Pengguna</th><th>Role</th><th>Aksi</th><th>Status</th><th>Keterangan</th><th>IP</th></tr>
+                        </thead>
+                        <tbody>
+                        @forelse($absensiLog->logs as $log)
+                            <tr>
+                                <td class="text-nowrap">{{ $log->created_at->format('d/m/Y H:i:s') }}</td>
+                                <td>{{ $log->actor_name }}</td>
+                                <td>{{ $log->actor_role ?: '-' }}</td>
+                                <td>{{ $log->old_status ? 'Mengubah' : 'Menginput' }}</td>
+                                <td>
+                                    @if($log->old_status)
+                                        {{ $statusLabels[$log->old_status] ?? ucfirst(str_replace('_', ' ', $log->old_status)) }} &rarr;
+                                    @endif
+                                    {{ $statusLabels[$log->new_status] ?? ucfirst(str_replace('_', ' ', $log->new_status)) }}
+                                </td>
+                                <td>
+                                    @if($log->old_keterangan !== null && $log->old_keterangan !== $log->new_keterangan)
+                                        {{ $log->old_keterangan ?: '-' }} &rarr;
+                                    @endif
+                                    {{ $log->new_keterangan ?: '-' }}
+                                </td>
+                                <td>{{ $log->ip_address ?: '-' }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="7" class="text-muted text-center">
+                                    @if($absensiLog->pencatat)
+                                        Dicatat oleh {{ $absensiLog->pencatat->nama }} (log rinci belum tersedia untuk data lama).
+                                    @else
+                                        Belum ada log.
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
+@endforeach
+@endif
 
 @push('js')
 <script>

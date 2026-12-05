@@ -30,10 +30,14 @@
                             <p>Menu yang tersedia:</p>
                             <ul class="list-unstyled">
                                 <li><a href="{{ route('dokumen_kepegawaian.index') }}" class="btn btn-outline-primary btn-sm">Dokumen Kepegawaian</a></li>
+                                @if(!auth()->user()->hasOnlyTenagaPendidikanRole())
                                 <li><a href="{{ route('template_dokumen.index') }}" class="btn btn-outline-primary btn-sm mt-2">Template Dokumen</a></li>
                                 <li><a href="{{ route('pengembangan.index') }}" class="btn btn-outline-primary btn-sm mt-2">Pengembangan Diri</a></li>
+                                @endif
                                 <li><a href="{{ route('pengajuan.index') }}" class="btn btn-outline-primary btn-sm mt-2">Pengajuan</a></li>
+                                @if(!auth()->user()->hasOnlyTenagaPendidikanRole())
                                 <li><a href="{{ route('verifikasi.index') }}" class="btn btn-outline-primary btn-sm mt-2">Verifikasi</a></li>
+                                @endif
                             </ul>
                         </div>
                     </div>

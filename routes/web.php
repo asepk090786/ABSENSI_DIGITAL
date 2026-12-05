@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\JamBelajarController;
 use App\Http\Controllers\AgendaKelasController;
 use App\Http\Controllers\AgendaGuruController;
+use App\Http\Controllers\KataTerlarangController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
@@ -44,6 +45,10 @@ Route::get('ekskul/sertifikat/verify/{code}', [App\Http\Controllers\EkskulContro
 Route::get('public/rekap-absensi', [App\Http\Controllers\PublicInformationController::class, 'rekapAbsensi'])->name('public.rekap-absensi');
 Route::get('public/agenda-kelas', [App\Http\Controllers\PublicInformationController::class, 'agendaKelas'])->name('public.agenda-kelas');
 Route::get('public/rekap-absensi-guru', [App\Http\Controllers\PublicInformationController::class, 'rekapAbsensiGuru'])->name('public.rekap-absensi-guru');
+Route::get('public/perencanaan-pembelajaran', [App\Http\Controllers\PublicPerencanaanPembelajaranController::class, 'index'])->name('public.perencanaan-pembelajaran');
+Route::get('public/perencanaan-pembelajaran/modul-ajar/{id}/download', [App\Http\Controllers\PublicPerencanaanPembelajaranController::class, 'download'])
+    ->whereNumber('id')
+    ->name('public.perencanaan-pembelajaran.download');
 Route::get('public/absensi-guru/bukti/{token}', [App\Http\Controllers\PublicAbsensiGuruEvidenceController::class, 'show'])
     ->whereUuid('token')
     ->name('public.absensi-guru.evidence');
@@ -59,22 +64,24 @@ Route::get('qr-login/{token}', [KartuLoginController::class, 'consume'])
 // Note: public Help page removed temporarily. Admin editor remains under /help/admin
 Route::post('logout',[AuthController::class,'logout'])->name('logout');
 Route::get('/sso/cbt/login', [App\Http\Controllers\CbtSsoController::class, 'login'])
-    ->middleware('auth')
+    ->middleware(['auth', 'tenaga_pendidikan.access'])
     ->name('sso.cbt.login');
 Route::get('/sso/cbt/launch', [App\Http\Controllers\CbtSsoController::class, 'launch'])
-    ->middleware('auth')
+    ->middleware(['auth', 'tenaga_pendidikan.access'])
     ->name('sso.cbt.launch');
 
-Route::get('/home', [DashboardController::class, 'index'])->middleware('auth')->name('home');
+Route::get('/home', [DashboardController::class, 'index'])
+    ->middleware(['auth', 'tenaga_pendidikan.access'])
+    ->name('home');
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function () {
     Route::get('/absensi/scan-qr', [AbsensiQrController::class, 'index'])->name('absensi.qr.index');
     Route::post('/absensi/scan-qr', [AbsensiQrController::class, 'scan'])->name('absensi.qr.scan');
     Route::post('/absensi/scan-qr/save', [AbsensiQrController::class, 'save'])->name('absensi.qr.save');
 });
 
 // Wali Kelas routes
-Route::middleware(['auth'])->prefix('wali-kelas')->name('wali_kelas.')->group(function () {
+Route::middleware(['auth', 'tenaga_pendidikan.access'])->prefix('wali-kelas')->name('wali_kelas.')->group(function () {
     Route::get('/', [App\Http\Controllers\WaliKelasController::class, 'index'])->name('index');
     Route::get('/siswa', [App\Http\Controllers\WaliKelasController::class, 'siswa'])->name('siswa');
     Route::post('/siswa/{siswa}/jabatan', [App\Http\Controllers\WaliKelasController::class, 'updateJabatan'])->name('siswa.jabatan.update');
@@ -87,7 +94,7 @@ Route::middleware(['auth'])->prefix('wali-kelas')->name('wali_kelas.')->group(fu
 });
 
 // Jam Belajar routes
-Route::middleware(['auth'])->group(function(){
+Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function(){
     // Guru routes with export/import
     Route::resource('guru','App\Http\Controllers\GuruController');
     Route::post('guru/bulk-delete', ['App\Http\Controllers\GuruController', 'bulkDelete'])->name('guru.bulk-delete');
@@ -97,6 +104,8 @@ Route::middleware(['auth'])->group(function(){
     Route::get('guru-template', ['App\Http\Controllers\GuruController', 'templateDownload'])->name('guru.template');
     Route::post('guru-import', ['App\Http\Controllers\GuruController', 'import'])->name('guru.import');
     
+    Route::patch('siswa/status-foto/bulk', [App\Http\Controllers\SiswaController::class, 'bulkUpdateStatusFoto'])->name('siswa.status-foto.bulk');
+    Route::patch('siswa/{siswa}/status-foto', [App\Http\Controllers\SiswaController::class, 'updateStatusFoto'])->name('siswa.status-foto');
     Route::resource('siswa','App\Http\Controllers\SiswaController');
     Route::post('siswa/bulk-delete', ['App\Http\Controllers\SiswaController', 'bulkDelete'])->name('siswa.bulk-delete');
     Route::get('siswa-export', ['App\Http\Controllers\SiswaController', 'export'])->name('siswa.export');
@@ -270,7 +279,9 @@ Route::middleware(['auth'])->group(function(){
     Route::post('nilai/import', ['App\Http\Controllers\NilaiController', 'import'])->name('nilai.import');
     Route::get('nilai/template', ['App\Http\Controllers\NilaiController', 'template'])->name('nilai.template');
     Route::get('nilai/asesmen-formatif', ['App\Http\Controllers\NilaiController', 'asesmenFormatif'])->name('nilai.asesmen.formatif');
+    Route::patch('nilai/asesmen-formatif/judul', ['App\Http\Controllers\NilaiController', 'updateFormativeAssessmentTitle'])->name('nilai.asesmen.formatif.judul.update');
         Route::get('nilai/asesmen-sumatif', ['App\Http\Controllers\NilaiController', 'asesmenSumatif'])->name('nilai.asesmen.sumatif');
+    Route::post('nilai/asesmen-sumatif/sinkron-cbt', ['App\Http\Controllers\NilaiController', 'syncCbtAssessments'])->name('nilai.asesmen.sumatif.sync-cbt');
     Route::get('nilai/rekap/formatif', ['App\Http\Controllers\NilaiController', 'rekapAsesmenFormatif'])->name('nilai.rekap.formatif');
     Route::get('nilai/rekap/sumatif', ['App\Http\Controllers\NilaiController', 'rekapAsesmenSumatif'])->name('nilai.rekap.sumatif');
         Route::post('nilai/bobot-akhir-asesmen', ['App\Http\Controllers\NilaiController', 'simpanBobotNilaiAkhirAsesmen'])->name('nilai.bobot-akhir-asesmen.update');
@@ -410,6 +421,10 @@ Route::middleware(['auth'])->group(function(){
     Route::get('guru_piket/download', ['App\Http\Controllers\GuruPiketController', 'download'])->name('guru_piket.download');
     Route::resource('guru_piket', 'App\Http\Controllers\GuruPiketController');
     Route::resource('pembina', 'App\Http\Controllers\PembinaController');
+    Route::get('tenaga-pendidikan/data-saya', [TenagaPendidikanController::class, 'myData'])
+        ->name('tenaga_pendidikan.my_data');
+    Route::put('tenaga-pendidikan/data-saya', [TenagaPendidikanController::class, 'updateMyData'])
+        ->name('tenaga_pendidikan.my_data.update');
     Route::resource('tenaga_pendidikan', TenagaPendidikanController::class);
     Route::get('tenaga_pendidikan/{tenaga_pendidikan}/generate-account', [TenagaPendidikanController::class, 'generateAccount'])->name('tenaga_pendidikan.generate-account');
     Route::get('tenaga-pendidikan-export', [TenagaPendidikanController::class, 'export'])->name('tenaga_pendidikan.export');
@@ -486,6 +501,45 @@ Route::middleware(['auth'])->group(function(){
         Route::get('materi', [App\Http\Controllers\SiswaPembelajaranController::class, 'index'])->name('materi');
         Route::get('materi/{id}', [App\Http\Controllers\SiswaPembelajaranController::class, 'show'])->name('show');
     });
+
+    // Laporan guru tidak masuk (hanya siswa dengan jabatan kelas, dicek di controller)
+    Route::prefix('lapor-guru')->name('siswa.laporan_guru.')->middleware('auth')->group(function () {
+        Route::get('/', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'index'])->name('index');
+        Route::get('create', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'create'])->name('create');
+        Route::get('jam-kbm', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'jamKbm'])->name('jam-kbm');
+        Route::post('/', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'store'])->name('store');
+        Route::get('{laporan}/bukti', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'bukti'])->name('bukti');
+        Route::get('{laporan}/edit', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'edit'])->name('edit');
+        Route::put('{laporan}', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'update'])->name('update');
+        Route::delete('{laporan}', [App\Http\Controllers\LaporanGuruTidakHadirController::class, 'destroy'])->name('destroy');
+    });
+
+    // Lapor pelanggaran siswa (hanya siswa dengan jabatan kelas, dicek di controller)
+    Route::prefix('lapor-pelanggaran')->name('siswa.laporan_pelanggaran.')->middleware('auth')->group(function () {
+        Route::get('/', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'index'])->name('index');
+        Route::get('create', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'create'])->name('create');
+        Route::post('/', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'store'])->name('store');
+        Route::get('{laporan}/bukti', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'bukti'])->name('bukti');
+        Route::get('{laporan}/edit', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'edit'])->name('edit');
+        Route::put('{laporan}', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'update'])->name('update');
+        Route::delete('{laporan}', [App\Http\Controllers\LaporanPelanggaranSiswaController::class, 'destroy'])->name('destroy');
+    });
+
+    // Peninjauan laporan (Admin, Kepala Sekolah, Guru BK), dicek di controller
+    Route::prefix('pelaporan')->name('pelaporan.')->middleware('auth')->group(function () {
+        Route::get('guru-tidak-hadir', [App\Http\Controllers\PelaporanController::class, 'guruTidakHadir'])->name('guru.index');
+        Route::get('statistik-guru-tidak-hadir', [App\Http\Controllers\PelaporanController::class, 'statistikGuruTidakHadir'])->name('guru.statistik');
+        Route::get('guru-tidak-hadir/{laporan}/bukti', [App\Http\Controllers\PelaporanController::class, 'buktiGuruTidakHadir'])->name('guru.bukti');
+        Route::get('pelanggaran-siswa', [App\Http\Controllers\PelaporanController::class, 'pelanggaranSiswa'])->name('pelanggaran.index');
+        Route::get('pelanggaran-siswa/{laporan}/bukti', [App\Http\Controllers\PelaporanController::class, 'buktiPelanggaranSiswa'])->name('pelanggaran.bukti');
+        Route::patch('guru-tidak-hadir/bulk-verifikasi', [App\Http\Controllers\PelaporanController::class, 'bulkVerifikasiGuruTidakHadir'])->name('guru.bulk-verifikasi');
+        Route::patch('guru-tidak-hadir/{laporan}/status', [App\Http\Controllers\PelaporanController::class, 'updateStatusGuruTidakHadir'])->name('guru.status');
+        Route::patch('guru-tidak-hadir/{laporan}/aksi', [App\Http\Controllers\PelaporanController::class, 'updateAksiGuruTidakHadir'])->name('guru.aksi');
+        Route::patch('pelanggaran-siswa/{laporan}/status', [App\Http\Controllers\PelaporanController::class, 'updateStatusPelanggaranSiswa'])->name('pelanggaran.status');
+    });
+
+    // Inbox siswa dengan jabatan kelas: status tindak lanjut laporan miliknya
+    Route::get('inbox', [App\Http\Controllers\InboxLaporanController::class, 'index'])->name('inbox.index')->middleware('auth');
     
     Route::resource('kegiatan', 'App\Http\Controllers\KegiatanController');
 
@@ -531,6 +585,13 @@ Route::middleware(['auth'])->group(function(){
     Route::post('users/import/excel', [UserManagementController::class, 'import'])->name('users.import');
     Route::delete('users/bulk/delete', [UserManagementController::class, 'bulkDelete'])->name('users.bulkDelete');
 
+    Route::get('guru/absensi/pengajuan', [App\Http\Controllers\PengajuanAbsensiGuruController::class, 'index'])
+        ->name('guru.absensi_guru.pengajuan');
+    Route::post('guru/absensi/pengajuan', [App\Http\Controllers\PengajuanAbsensiGuruController::class, 'store'])
+        ->name('guru.absensi_guru.pengajuan.store');
+    Route::get('guru/absensi/pengajuan/{pengajuan}/bukti', [App\Http\Controllers\PengajuanAbsensiGuruController::class, 'bukti'])
+        ->name('guru.absensi_guru.pengajuan.bukti');
+
     // Settings routes (tahun ajaran & semester) - Only Admin and Kepala Sekolah
     Route::middleware(['admin.or.kepala'])->group(function () {
         Route::get('/setting', [SettingController::class, 'index'])->name('tahun_ajaran.index');
@@ -543,6 +604,9 @@ Route::middleware(['auth'])->group(function(){
             Route::post('/setting/api/keys/{apiKey}/revoke', [SettingController::class, 'revokeApiKey'])->name('setting.api.keys.revoke');
             Route::delete('/setting/api/keys/{apiKey}', [SettingController::class, 'deleteApiKey'])->name('setting.api.keys.delete');
             Route::post('/setting/cbt-sso', [SettingController::class, 'updateCbtSso'])->name('setting.cbt-sso.update');
+            Route::get('/setting/kata-terlarang', [KataTerlarangController::class, 'index'])->name('setting.kata_terlarang');
+            Route::post('/setting/kata-terlarang', [KataTerlarangController::class, 'store'])->name('setting.kata_terlarang.store');
+            Route::delete('/setting/kata-terlarang/{kataTerlarang}', [KataTerlarangController::class, 'destroy'])->name('setting.kata_terlarang.destroy');
         });
         Route::get('/setting/tahun-ajaran', [SettingController::class, 'tahunAjaran'])->name('setting.tahun_ajaran');
         Route::get('/setting/tahun-ajaran/create', [SettingController::class, 'createTahunAjaran'])->name('setting.tahun_ajaran.create');
@@ -610,6 +674,12 @@ Route::middleware(['auth'])->group(function(){
         
         // Admin Absensi Guru
         Route::prefix('admin/absensi-guru')->name('admin.absensi_guru.')->group(function () {
+            Route::get('/log-perubahan', [App\Http\Controllers\AttendanceAuditController::class, 'index'])
+                ->middleware('role:Admin')
+                ->name('audit');
+            Route::get('/log-perubahan/data', [App\Http\Controllers\AttendanceAuditController::class, 'feed'])
+                ->middleware('role:Admin')
+                ->name('audit.feed');
             Route::get('/', [App\Http\Controllers\AdminAbsensiGuruController::class, 'index'])->name('index');
             Route::post('/store', [App\Http\Controllers\AdminAbsensiGuruController::class, 'store'])->name('store');
             Route::post('/bulk-store', [App\Http\Controllers\AdminAbsensiGuruController::class, 'bulkStore'])->name('bulk_store');
@@ -618,6 +688,12 @@ Route::middleware(['auth'])->group(function(){
             Route::post('/lock', [App\Http\Controllers\AdminAbsensiGuruController::class, 'toggleLock'])->name('lock');
             Route::post('/lock-all', [App\Http\Controllers\AdminAbsensiGuruController::class, 'toggleAllLocks'])->name('lock_all');
             Route::get('/laporan', [App\Http\Controllers\AdminAbsensiGuruController::class, 'laporan'])->name('laporan');
+            Route::post('/pengajuan/{pengajuan}/verifikasi', [App\Http\Controllers\AdminAbsensiGuruController::class, 'verifikasiPengajuan'])
+                ->middleware('role:Admin')
+                ->name('pengajuan.verifikasi');
+            Route::get('/pengajuan/{pengajuan}/bukti', [App\Http\Controllers\AdminAbsensiGuruController::class, 'buktiPengajuan'])
+                ->middleware('role:Admin')
+                ->name('pengajuan.bukti');
         });
     });
 
@@ -635,7 +711,7 @@ Route::middleware(['auth'])->group(function(){
         ->name('guru.absensi_guru.laporan');
     
     // Profile routes
-    Route::middleware('auth')->group(function () {
+    Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function () {
         Route::get('integrations/erapor/sso', [EraporSsoController::class, 'redirect'])->name('integrations.erapor.sso');
         Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
         Route::get('/panduan', [ProfileController::class, 'panduan'])->name('profile.panduan');

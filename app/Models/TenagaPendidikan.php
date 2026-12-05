@@ -32,4 +32,9 @@ class TenagaPendidikan extends Model
     {
         return $this->hasOne(User::class);
     }
+
+    public function tugasTambahan()
+    {
+        return $this->hasMany(TugasTambahan::class, 'tenaga_pendidikan_id');
+    }
 }

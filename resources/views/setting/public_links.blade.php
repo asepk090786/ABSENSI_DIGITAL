@@ -11,6 +11,7 @@
             ['title' => 'Agenda Kelas Semua Kelas', 'description' => 'Agenda kelas aktif untuk seluruh kelas dan guru.', 'url' => route('public.agenda-kelas'), 'icon' => 'ti-calendar-event'],
             ['title' => 'Rekap Kehadiran Guru', 'description' => 'Status kehadiran seluruh guru berdasarkan tanggal.', 'url' => route('public.rekap-absensi-guru'), 'icon' => 'ti-user-check'],
             ['title' => 'Jadwal Pembelajaran Daring', 'description' => 'Jadwal KBM aktif per kelas dengan nama guru, mata pelajaran, dan link Zoom/Meet/lainnya.', 'url' => route('public.jadwal-pembelajaran-daring'), 'icon' => 'ti-video'],
+            ['title' => 'CP, ATOP, dan Perencanaan Pembelajaran', 'description' => 'Halaman publik untuk menampilkan modul ajar yang dipublikasikan berdasarkan kelas dan mata pelajaran.', 'url' => route('public.perencanaan-pembelajaran'), 'icon' => 'ti-book'],
         ] as $link)
             <div class="col-12 col-lg-6"><div class="card h-100"><div class="card-body">
                 <h5><i class="ti {{ $link['icon'] }} me-2 text-primary"></i>{{ $link['title'] }}</h5>

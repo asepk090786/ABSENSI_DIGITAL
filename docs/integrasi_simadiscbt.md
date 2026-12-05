@@ -367,6 +367,13 @@ dan penerapan pada database CBT belum dilakukan.**
 - [x] Tambahkan API SIMADIS baca-saja yang diautentikasi API key untuk
       menyediakan ID asal, username, identitas utama, dan status aktif. Payload
       dibatasi per halaman dan tidak menyertakan password atau biodata tambahan.
+- [x] Tambahkan daftar akun pengguna terpisah pada ekspor yang sama, berisi ID
+      pengguna sumber, username, nama, status aktif, seluruh role, dan profil
+      guru/siswa yang tertaut. Data ini bersifat tambahan; payload `guru` dan
+      `siswa` yang lama tetap dipertahankan.
+- [ ] Perbarui dry-run dan penerapan di aplikasi Garuda CBT agar membaca bagian
+      `users`, memetakan berdasarkan ID sumber SIMADIS, dan menolak bentrok
+      sebelum menulis tautan akun.
 - [x] Buat dry-run administrator di CBT untuk melaporkan data baru, berubah
       (nama berbeda), nonaktif, duplikat sumber/CBT, identitas tidak lengkap,
       dan bentrok username tanpa mengubah data master CBT.
@@ -377,9 +384,22 @@ dan penerapan pada database CBT belum dilakukan.**
       jangan menghapus data CBT hanya karena tidak ada pada satu respons API.
 
 Endpoint awal: `GET /api/cbt/master-data` (wajib `X-API-Key`), opsional
-`page` dan `per_page` (maksimal 500). Endpoint ini hanya mengekspor profil guru
-dan siswa; kelas, tahun ajaran, semester, mapel, dan penugasan tetap untuk tahap
-berikutnya.
+`page` dan `per_page` (maksimal 500). Respons memuat bagian `users`, `guru`,
+dan `siswa`; `users` menyediakan akun SIMADIS serta role/profil tertaut untuk
+pemetaan akun di CBT. Password dan email tidak diekspor. Bagian `guru` dan
+`siswa` lama tetap tersedia dengan bentuk yang sama; kelas, tahun ajaran,
+semester, mapel, dan penugasan tetap mengikuti endpoint akademik/teaching.
+Penambahan ini hanya menyiapkan sumber data SIMADIS; sinkronisasi tulis akun
+belum aktif sampai importer di aplikasi Garuda CBT mengonsumsi bagian `users`.
+
+Untuk foto siswa, data `siswa` juga memuat `status_foto` (`layak`,
+`tidak_layak`, atau `menunggu`) dan `foto_available`. Foto hanya tersedia untuk
+CBT jika statusnya `layak`; endpoint foto siswa juga menolak status lain.
+Garuda CBT menyimpan status tersebut saat sinkronisasi foto/siswa dan hanya
+mencetak foto SIMADIS yang berstatus `layak` serta berhasil disalin. Status
+lain, foto yang tidak tersedia, atau status yang belum tersinkron memakai foto
+default pada kartu peserta. Jalankan sinkronisasi data siswa atau pratinjau dan
+terapkan pilihan “Foto Profil Siswa” setelah memperbarui penilaian foto.
 
 Dry-run admin CBT tersedia di `GET /sso/master-data/dry-run`. Konfigurasikan
 `SIMADIS_SSO_MASTER_DATA_URL=https://<host-simadis>/api/cbt/master-data` pada
@@ -447,8 +467,10 @@ pemetaan terhadap struktur CBT dan rekonsiliasi data nyata belum dilakukan.**
       baru.
 
 Endpoint baca-saja: `GET /api/cbt/teaching-data` (wajib `X-API-Key`), opsional
-`page` dan `per_page` (maksimal 500). SIMADIS belum menyimpan periode pada
-penugasan. Di CBT, penugasan guru tercatat pada struktur serialized
+`page` dan `per_page` (maksimal 500). Penugasan berasal dari `jadwal_kbm` pada
+tahun ajaran dan semester aktif (bukan `tugas_guru`), sehingga guru tanpa jadwal
+tidak memiliki penugasan. Sinkronisasi CBT mengosongkan penugasan guru yang
+tidak lagi punya jadwal. Di CBT, penugasan guru tercatat pada struktur serialized
 `jabatan_guru`, sehingga relasi tersebut belum dapat dipetakan otomatis secara
 andal; lakukan rekonsiliasi manual sebelum sinkronisasi.
 

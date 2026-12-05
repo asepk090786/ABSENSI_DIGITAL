@@ -3,7 +3,7 @@
 # Deploy script untuk remote server
 # Jalankan setelah git pull dari main/production branch
 
-set -e  # Exit on error
+set -euo pipefail
 
 APP_DIR="/var/www/ABSENSI_DIGITAL"
 LOG_FILE="$APP_DIR/storage/logs/deployment.log"
@@ -16,6 +16,10 @@ cd "$APP_DIR" || exit 1
 log_step() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
 }
+
+# Ensure backup and migration commands use the current .env settings, not a stale config cache.
+log_step "[preflight] Clearing cached configuration..."
+php artisan config:clear 2>&1 | tee -a "$LOG_FILE"
 
 backup_db_with_progress() {
     log_step "[0/7] Backup database: preparing backup..."
@@ -62,10 +66,10 @@ php artisan migrate --force 2>&1 | tee -a "$LOG_FILE"
 
 # 4. Seed essential data if needed (Kelas, Semester, etc)
 echo "[4/7] Checking and seeding essential data..." | tee -a "$LOG_FILE"
-php artisan db:seed --class=TahunAjaranSeeder --force 2>&1 | tee -a "$LOG_FILE" || true
-php artisan db:seed --class=SemesterSeeder --force 2>&1 | tee -a "$LOG_FILE" || true
-php artisan db:seed --class=JamBelajarSeeder --force 2>&1 | tee -a "$LOG_FILE" || true
-php artisan db:seed --class=RoleSeeder --force 2>&1 | tee -a "$LOG_FILE" || true
+php artisan db:seed --class=TahunAjaranSeeder --force 2>&1 | tee -a "$LOG_FILE"
+php artisan db:seed --class=SemesterSeeder --force 2>&1 | tee -a "$LOG_FILE"
+php artisan db:seed --class=JamBelajarSeeder --force 2>&1 | tee -a "$LOG_FILE"
+php artisan db:seed --class=RoleSeeder --force 2>&1 | tee -a "$LOG_FILE"
 
 # 5. Clear application cache
 echo "[5/7] Clearing application cache..." | tee -a "$LOG_FILE"

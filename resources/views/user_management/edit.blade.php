@@ -66,6 +66,31 @@
                         @error('siswa_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="mb-2">
+                        <label class="form-label">Tenaga Pendidikan (untuk Tenaga Pendidikan / Kepala Tata Usaha)</label>
+                        @php
+                            $defaultTenagaPendidikanIds = $user->tenagaPendidikans->pluck('id')->all();
+                            if (empty($defaultTenagaPendidikanIds) && $user->tenaga_pendidikan_id) {
+                                $defaultTenagaPendidikanIds = [$user->tenaga_pendidikan_id];
+                            }
+                            $selectedTenagaPendidikanIds = old('tenaga_pendidikan_ids', $defaultTenagaPendidikanIds);
+                            $selectedTenagaPendidikanIds = (array) $selectedTenagaPendidikanIds;
+                        @endphp
+                        <select name="tenaga_pendidikan_ids[]" multiple size="5" class="form-select @error('tenaga_pendidikan_ids') is-invalid @enderror @if($errors->has('tenaga_pendidikan_ids.*')) is-invalid @endif">
+                            @foreach($tenagaPendidikan as $tp)
+                                <option value="{{ $tp->id }}" {{ in_array($tp->id, $selectedTenagaPendidikanIds) ? 'selected' : '' }}>
+                                    {{ $tp->nama }}{{ $tp->jabatan ? ' - ' . $tp->jabatan : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <div class="form-text">Gunakan Ctrl (Windows/Linux) atau Command (Mac) untuk memilih lebih dari satu.</div>
+                        @error('tenaga_pendidikan_ids')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                        @foreach($errors->get('tenaga_pendidikan_ids.*') as $messages)
+                            @foreach($messages as $message)
+                                <div class="invalid-feedback d-block">{{ $message }}</div>
+                            @endforeach
+                        @endforeach
+                    </div>
+                    <div class="mb-2">
                         <label for="is_active" class="form-label">Status</label>
                         <select name="is_active" id="is_active" class="form-select">
                             <option value="1" {{ old('is_active', $user->is_active) ? 'selected' : '' }}>Aktif</option>
@@ -91,12 +116,14 @@
         const guruField = document.querySelector('select[name="guru_id"]').closest('.mb-2');
         const kepalaField = document.querySelector('select[name="kepala_sekolah_id"]').closest('.mb-2');
         const siswaField = document.querySelector('select[name="siswa_id"]').closest('.mb-2');
+        const tenagaPendidikanField = document.querySelector('select[name="tenaga_pendidikan_ids[]"]').closest('.mb-2');
 
         function updateUserRoleFields() {
             const roleText = roleSelect.options[roleSelect.selectedIndex]?.text || '';
             const isGuruRole = /Guru|Admin|Wakil Kepala Sekolah|Pengawas Pembina/i.test(roleText);
             const isKepalaRole = /Kepala Sekolah/i.test(roleText);
             const isSiswaRole = /Siswa/i.test(roleText);
+            const isTenagaPendidikanRole = /^(Tenaga Pendidikan|Kepala Tata Usaha)$/i.test(roleText.trim());
 
             if (guruField) {
                 guruField.style.display = isGuruRole || isKepalaRole ? '' : 'none';
@@ -115,7 +142,13 @@
                     siswaSelectElement.required = isSiswaRole;
                 }
             }
-        }
+            if (tenagaPendidikanField) {
+                tenagaPendidikanField.style.display = isTenagaPendidikanRole ? '' : 'none';
+                const tenagaPendidikanSelect = tenagaPendidikanField.querySelector('select[name="tenaga_pendidikan_ids[]"]');
+                if (tenagaPendidikanSelect) {
+                    tenagaPendidikanSelect.required = isTenagaPendidikanRole;
+                }
+            }
         }
 
         if (roleSelect) {

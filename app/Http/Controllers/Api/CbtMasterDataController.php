@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Guru;
 use App\Models\Kelas;
 use App\Models\Siswa;
+use App\Models\JadwalKbm;
 use App\Models\Semester;
 use App\Models\TahunAjaran;
 use App\Models\MataPelajaran;
-use App\Models\TugasGuru;
+use App\Models\User;
+use App\Models\Sekolah;
+use App\Models\KepalaSekolah;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Storage;
@@ -27,6 +30,12 @@ class CbtMasterDataController extends Controller
         ]);
         $perPage = (int) ($validated['per_page'] ?? self::DEFAULT_PER_PAGE);
         $page = (int) ($validated['page'] ?? 1);
+        $school = Sekolah::first();
+        $headmaster = KepalaSekolah::query()
+            ->with('guru')
+            ->where('status', 'Aktif')
+            ->orderByDesc('tanggal_mulai_jabatan')
+            ->first();
 
         $teachers = Guru::query()
             ->select(['id', 'nip', 'nama', 'is_active'])
@@ -37,8 +46,19 @@ class CbtMasterDataController extends Controller
         $students = Siswa::query()
             ->select(['id', 'nis', 'nisn', 'nama', 'status_aktif', 'kelas_id'])
             ->with([
-                'user:id,siswa_id,username,is_active,foto',
+                'user:id,siswa_id,username,is_active,foto,status_foto',
                 'kelas:id,nama_kelas,kode_kelas,tingkat_kelas,jurusan',
+            ])
+            ->orderBy('id')
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $users = User::query()
+            ->select(['id', 'name', 'username', 'is_active', 'role_id', 'guru_id', 'siswa_id', 'nip'])
+            ->with([
+                'role:id,role_name',
+                'roles:id,role_name',
+                'guru:id,nip',
+                'siswa:id,nis,nisn',
             ])
             ->orderBy('id')
             ->paginate($perPage, ['*'], 'page', $page);
@@ -47,6 +67,43 @@ class CbtMasterDataController extends Controller
             'source' => 'simadis',
             'schema_version' => 1,
             'password_included' => false,
+            'sekolah' => $school ? [
+                'nama_sekolah' => $school->nama_sekolah,
+                'npsn' => $school->npsn,
+                'alamat' => $school->alamat,
+                'alamat_jalan' => $school->alamat_jalan,
+                'kelurahan' => $school->kelurahan,
+                'kecamatan' => $school->kecamatan,
+                'kota' => $school->kota,
+                'provinsi' => $school->provinsi,
+                'kode_pos' => $school->kode_pos,
+                'telepon' => $school->telepon,
+                'email' => $school->email,
+                'website' => $school->website,
+                'jenjang' => $school->jenjang,
+                'status' => $school->status,
+            ] : null,
+            'kepala_sekolah' => $headmaster ? [
+                'nama' => $headmaster->nama,
+                'nip' => $headmaster->nip ?: $headmaster->guru?->nip,
+                'status' => $headmaster->status,
+            ] : null,
+            'users' => $this->pagePayload($users, static fn (User $user): array => [
+                'simadis_user_id' => (string) $user->id,
+                'username' => $user->username,
+                'name' => $user->name,
+                'is_active' => (bool) $user->is_active,
+                'roles' => $user->roleNames(),
+                'guru' => $user->guru ? [
+                    'simadis_id' => (string) $user->guru->id,
+                    'nip' => $user->nip ?: $user->guru->nip,
+                ] : null,
+                'siswa' => $user->siswa ? [
+                    'simadis_id' => (string) $user->siswa->id,
+                    'nis' => $user->siswa->nis,
+                    'nisn' => $user->siswa->nisn,
+                ] : null,
+            ]),
             'guru' => $this->pagePayload($teachers, static fn (Guru $guru): array => [
                 'simadis_id' => (string) $guru->id,
                 'simadis_user_id' => $guru->user ? (string) $guru->user->id : null,
@@ -73,9 +130,11 @@ class CbtMasterDataController extends Controller
                 ] : null,
                 'username' => $siswa->user?->username,
                 'user_is_active' => $siswa->user ? (bool) $siswa->user->is_active : null,
-                'foto_available' => is_string($siswa->user?->foto)
-                    && trim($siswa->user->foto) !== ''
-                    && Storage::disk('public')->exists($siswa->user->foto),
+                'status_foto' => $siswa->user?->status_foto ?? 'menunggu',
+                'foto_available' => $siswa->user?->status_foto === 'layak'
+                    && is_string($photoPath = $siswa->user->getRawOriginal('foto'))
+                    && trim($photoPath) !== ''
+                    && Storage::disk('public')->exists($photoPath),
             ]),
         ])->header('Cache-Control', 'no-store, private');
     }
@@ -83,9 +142,10 @@ class CbtMasterDataController extends Controller
     public function studentPhoto(string $student)
     {
         $siswa = Siswa::query()
-            ->with('user:id,siswa_id,foto')
+            ->with('user:id,siswa_id,foto,status_foto')
             ->findOrFail($student);
-        $photoPath = $siswa->user?->foto;
+        abort_unless($siswa->user?->status_foto === 'layak', 404);
+        $photoPath = $siswa->user->getRawOriginal('foto');
 
         abort_unless(is_string($photoPath) && trim($photoPath) !== '', 404);
 
@@ -183,21 +243,28 @@ class CbtMasterDataController extends Controller
             ->select(['id', 'kode_mapel', 'nama_mapel', 'kategori', 'jenis_kegiatan_id'])
             ->orderBy('id')
             ->paginate($perPage, ['*'], 'page', $page);
-        $assignments = TugasGuru::query()
-            ->select([
-                'id',
-                'guru_id',
-                'mata_pelajaran_id',
-                'tingkat_kelas',
-                'kelas_id',
-                'is_active',
-            ])
+        $activeYear = TahunAjaran::where('is_active', true)->first();
+        $activeSemester = Semester::where('is_active', true)->first();
+        if (!$activeYear || !$activeSemester) {
+            return response()->json([
+                'message' => 'Tepat satu tahun ajaran dan semester aktif harus tersedia di SIMADIS.',
+            ], 409);
+        }
+
+        // Penugasan CBT mengikuti jadwal KBM aktif, bukan tugas_guru.
+        $assignments = JadwalKbm::query()
+            ->select(['guru_id', 'mata_pelajaran_id', 'kelas_id'])
+            ->where('tahun_ajaran_id', $activeYear->id)
+            ->where('semester_id', $activeSemester->id)
+            ->groupBy('guru_id', 'mata_pelajaran_id', 'kelas_id')
             ->with([
                 'guru:id,nip,nama',
                 'mataPelajaran:id,kode_mapel,nama_mapel',
-                'kelas:id,kode_kelas,nama_kelas',
+                'kelas:id,kode_kelas,nama_kelas,tingkat_kelas',
             ])
-            ->orderBy('id')
+            ->orderBy('guru_id')
+            ->orderBy('mata_pelajaran_id')
+            ->orderBy('kelas_id')
             ->paginate($perPage, ['*'], 'page', $page);
 
         return response()->json([
@@ -214,10 +281,10 @@ class CbtMasterDataController extends Controller
                     ? (string) $subject->jenis_kegiatan_id
                     : null,
             ]),
-            'penugasan' => $this->pagePayload($assignments, static fn (TugasGuru $assignment): array => [
-                'simadis_id' => (string) $assignment->id,
-                'is_active' => (bool) $assignment->is_active,
-                'tingkat_kelas' => $assignment->tingkat_kelas,
+            'penugasan' => $this->pagePayload($assignments, static fn (JadwalKbm $assignment): array => [
+                'simadis_id' => $assignment->guru_id . '-' . $assignment->mata_pelajaran_id . '-' . $assignment->kelas_id,
+                'is_active' => true,
+                'tingkat_kelas' => $assignment->kelas?->tingkat_kelas,
                 'guru' => $assignment->guru ? [
                     'simadis_id' => (string) $assignment->guru->id,
                     'nip' => $assignment->guru->nip,
@@ -235,7 +302,7 @@ class CbtMasterDataController extends Controller
                 ] : null,
             ]),
             'limitations' => [
-                'assignment_period' => 'SIMADIS teaching assignments are not linked to an academic year or semester.',
+                'assignment_period' => 'Penugasan diambil dari jadwal KBM SIMADIS pada tahun ajaran dan semester aktif.',
                 'cbt_assignment_structure' => 'Garuda CBT stores teacher subject assignments in serialized jabatan_guru fields; normalized mapping requires manual review.',
             ],
         ])->header('Cache-Control', 'no-store, private');

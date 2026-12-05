@@ -13,6 +13,7 @@
                         $defaultAvatar = auth()->user()->jenis_kelamin === 'P' ? asset('images/default-avatar-female.svg') : asset('images/default-avatar-male.svg');
                     @endphp
                     <div class="mb-2">
+                        <div class="position-relative d-inline-block overflow-hidden rounded-circle" style="width: 150px; height: 150px;">
                         @if(auth()->user()->foto)
                             <img src="{{ asset('storage/' . auth()->user()->foto) }}" 
                                  alt="Profile Photo" 
@@ -26,6 +27,10 @@
                                  style="width: 150px; height: 150px; object-fit: cover;"
                                  id="preview-image">
                         @endif
+                        @if(auth()->user()->siswa_id && auth()->user()->foto && (auth()->user()->status_foto ?? 'menunggu') === 'menunggu')
+                            <span id="photo-verification-watermark" data-photo-verification-watermark class="position-absolute start-0 w-100 text-center text-white" style="top: 50%; transform: translateY(-50%); background: rgba(0,0,0,.7); font-size: 12px; line-height: 1.2; padding: 4px;">Dalam proses verifikasi</span>
+                        @endif
+                        </div>
                     </div>
                     <h5 class="title mb-1">{{ auth()->user()->name }}</h5>
                     <p class="description mb-0">{{ auth()->user()->role->role_name ?? 'User' }}</p>
@@ -194,6 +199,11 @@
         let cameraCanvas = null;
         let keepCapturedPhoto = false;
 
+        function setVerificationWatermarkVisible(visible) {
+            const watermark = document.getElementById('photo-verification-watermark');
+            if (watermark) watermark.hidden = !visible;
+        }
+
         function previewImage(event) {
             const input = event.target;
             const preview = document.getElementById('preview-image');
@@ -203,6 +213,7 @@
                 const reader = new FileReader();
                 reader.onload = function(e) {
                     preview.src = e.target.result;
+                    setVerificationWatermarkVisible(false);
                     if (fotoStatusEl) {
                         fotoStatusEl.style.display = 'block';
                         fotoStatusEl.textContent = 'Foto siap disimpan. Tekan tombol Save untuk menyimpan.';
@@ -214,6 +225,7 @@
                 }
             } else if (fotoDataInput && fotoDataInput.value) {
                 preview.src = fotoDataInput.value;
+                setVerificationWatermarkVisible(false);
                 if (fotoStatusEl) {
                     fotoStatusEl.style.display = 'block';
                     fotoStatusEl.textContent = 'Foto siap disimpan. Tekan tombol Save untuk menyimpan.';
@@ -222,6 +234,7 @@
                 if (previewImageEl) {
                     previewImageEl.src = previewImageEl.dataset.defaultSrc || previewImageEl.src;
                 }
+                setVerificationWatermarkVisible(true);
                 if (fotoStatusEl) {
                     fotoStatusEl.style.display = 'none';
                 }
@@ -338,6 +351,7 @@
                     if (previewImageEl) {
                         previewImageEl.src = result;
                     }
+                    setVerificationWatermarkVisible(false);
                     if (cameraCapturePreview) {
                         if (capturedPhotoURL) {
                             URL.revokeObjectURL(capturedPhotoURL);
@@ -366,6 +380,7 @@
             if (previewImageEl) {
                 previewImageEl.src = previewImageEl.dataset.defaultSrc || previewImageEl.src;
             }
+            setVerificationWatermarkVisible(true);
             if (cameraCapturePreview) {
                 cameraCapturePreview.src = '';
             }

@@ -32,11 +32,11 @@
                             <div class="row">
                                 <div class="col-md-6">
                                     <p class="text-muted mb-1">Nama</p>
-                                    <p class="mb-3"><strong>{{ $tugaTambahan->tenagaPendidikan->nama ?? 'N/A' }}</strong></p>
+                                    <p class="mb-3"><strong>{{ $tugasTambahan->tenagaPendidikan->nama ?? 'N/A' }}</strong></p>
                                 </div>
                                 <div class="col-md-6">
                                     <p class="text-muted mb-1">NIP</p>
-                                    <p class="mb-3"><strong>{{ $tugaTambahan->tenagaPendidikan->nip ?? '-' }}</strong></p>
+                                    <p class="mb-3"><strong>{{ $tugasTambahan->tenagaPendidikan->nip ?? '-' }}</strong></p>
                                 </div>
                             </div>
                         </div>
@@ -47,12 +47,12 @@
                         <div class="mb-4">
                             <h4 class="card-title">Tugas</h4>
                             <p class="text-muted mb-1">Nama Tugas</p>
-                            <p class="mb-3"><strong>{{ $tugaTambahan->tugas }}</strong></p>
+                            <p class="mb-3"><strong>{{ $tugasTambahan->tugas }}</strong></p>
 
                             <p class="text-muted mb-1">Keterangan</p>
                             <p class="mb-3">
-                                @if ($tugaTambahan->keterangan)
-                                    {{ $tugaTambahan->keterangan }}
+                                @if ($tugasTambahan->keterangan)
+                                    {{ $tugasTambahan->keterangan }}
                                 @else
                                     <span class="text-muted">-</span>
                                 @endif
@@ -60,7 +60,7 @@
 
                             <p class="text-muted mb-1">Status</p>
                             <p class="mb-3">
-                                @if ($tugaTambahan->is_active)
+                                @if ($tugasTambahan->is_active)
                                     <span class="badge bg-success">Aktif</span>
                                 @else
                                     <span class="badge bg-danger">Tidak Aktif</span>
@@ -74,24 +74,26 @@
                         <div class="mb-4">
                             <h4 class="card-title">Timeline</h4>
                             <p class="text-muted mb-1">Dibuat pada</p>
-                            <p class="mb-3">{{ $tugaTambahan->created_at->format('d M Y H:i') }}</p>
+                            <p class="mb-3">{{ $tugasTambahan->created_at->format('d M Y H:i') }}</p>
 
                             <p class="text-muted mb-1">Terakhir diperbarui</p>
-                            <p class="mb-0">{{ $tugaTambahan->updated_at->format('d M Y H:i') }}</p>
+                            <p class="mb-0">{{ $tugasTambahan->updated_at->format('d M Y H:i') }}</p>
                         </div>
                     </div>
 
                     <div class="card-footer text-end">
-                        <a href="{{ route('tugas_tambahan.edit', $tugaTambahan->id) }}" class="btn btn-primary">
+                        @if(!auth()->user()->hasOnlyTenagaPendidikanRole())
+                        <a href="{{ route('tugas_tambahan.edit', $tugasTambahan->id) }}" class="btn btn-primary">
                             <i class="ti ti-edit me-1"></i>Edit
                         </a>
-                        <form action="{{ route('tugas_tambahan.destroy', $tugaTambahan->id) }}" method="POST" style="display:inline;">
+                        <form action="{{ route('tugas_tambahan.destroy', $tugasTambahan->id) }}" method="POST" style="display:inline;">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="btn btn-danger" onclick="return confirm('Yakin ingin menghapus?')">
                                 <i class="ti ti-trash me-1"></i>Hapus
                             </button>
                         </form>
+                        @endif
                     </div>
                 </div>
             </div>

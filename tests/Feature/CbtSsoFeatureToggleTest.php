@@ -33,7 +33,9 @@ class CbtSsoFeatureToggleTest extends TestCase
             ->get(route('setting.menu'))
             ->assertOk()
             ->assertSee('Aktifkan login Garuda CBT untuk Admin, guru, dan siswa')
-            ->assertSee('name="cbt_sso_enabled"', false);
+            ->assertSee('name="cbt_sso_enabled"', false)
+            ->assertSee('Buka Pratinjau Sinkronisasi')
+            ->assertSee('https://cbt.example.test/sso/master-data/dry-run');
 
         $this->actingAs($admin)
             ->post(route('setting.cbt-sso.update'), ['cbt_sso_enabled' => '1'])
@@ -198,6 +200,18 @@ class CbtSsoFeatureToggleTest extends TestCase
             ->assertSessionHasErrors('cbt_sso_enabled');
 
         $this->assertFalse($this->settings->get('integrations.cbt_sso.enabled', false));
+    }
+
+    public function test_settings_hide_the_sync_preview_link_for_an_invalid_cbt_url(): void
+    {
+        $admin = $this->createUserWithRole('Admin');
+        config(['services.cbt_sso.start_url' => 'http://cbt.example.test/sso/start']);
+
+        $this->actingAs($admin)
+            ->get(route('setting.menu'))
+            ->assertOk()
+            ->assertDontSee('Buka Pratinjau Sinkronisasi')
+            ->assertSee('URL Garuda CBT belum dikonfigurasi dengan HTTPS.');
     }
 
     public function test_menu_settings_include_cbt_for_both_roles_and_persist_selections(): void

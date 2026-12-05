@@ -458,10 +458,9 @@
 // Script untuk checkbox dan bulk actions
 document.addEventListener('DOMContentLoaded', function() {
     const checkAllSiswa = document.getElementById('checkAllSiswa');
-    const siswaCheckboxes = document.querySelectorAll('.siswa-checkbox');
+    const siswaCheckboxes = document.querySelectorAll('#siswaTabel .siswa-checkbox');
     const bulkActionsContainer = document.getElementById('bulkActionsContainer');
     const searchInput = document.getElementById('searchSiswa');
-    const siswaTabel = document.getElementById('siswaTabel');
     const bulkSiswaIds = document.getElementById('bulkSiswaIds');
 
     // Handle Pilih Semua checkbox
@@ -470,11 +469,11 @@ document.addEventListener('DOMContentLoaded', function() {
             const isChecked = this.checked;
             siswaCheckboxes.forEach(checkbox => {
                 const row = checkbox.closest('.siswa-row');
-                // Only check checkboxes for visible rows
                 if (row && row.style.display !== 'none') {
                     checkbox.checked = isChecked;
                 }
             });
+            updateCheckAllStatus();
             updateBulkActionsVisibility();
         });
     }
@@ -541,15 +540,25 @@ document.addEventListener('DOMContentLoaded', function() {
                     card.style.display = '';
                 } else {
                     card.style.display = 'none';
-                        }
-                    });
-                    
-                    updateCheckAllStatus();
-            checkAllSiswa.indeterminate = false;
-        } else {
-            checkAllSiswa.checked = false;
-            checkAllSiswa.indeterminate = true;
-        }
+                }
+            });
+
+            updateCheckAllStatus();
+            updateBulkActionsVisibility();
+        });
+    }
+
+    function updateCheckAllStatus() {
+        if (!checkAllSiswa) return;
+
+        const visibleCheckboxes = Array.from(siswaCheckboxes).filter(checkbox => {
+            const row = checkbox.closest('.siswa-row');
+            return row && row.style.display !== 'none';
+        });
+        const checkedCount = visibleCheckboxes.filter(checkbox => checkbox.checked).length;
+
+        checkAllSiswa.checked = visibleCheckboxes.length > 0 && checkedCount === visibleCheckboxes.length;
+        checkAllSiswa.indeterminate = checkedCount > 0 && checkedCount < visibleCheckboxes.length;
     }
 
     function updateBulkActionsVisibility() {

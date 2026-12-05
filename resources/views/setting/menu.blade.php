@@ -22,6 +22,28 @@
             <p class="text-muted">Jika dinonaktifkan, menu Login CBT disembunyikan dan endpoint SSO ditolak. Akses guru dan siswa juga dapat diatur pada bagian Akademik di bawah, sedangkan akses Admin mengikuti sakelar global.</p>
             <button type="submit" class="btn btn-primary">Simpan Pengaturan CBT</button>
         </form>
+        @if(!empty($cbtMasterDataDryRunUrl))
+            <hr>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <div class="fw-semibold">Sinkronisasi akun SIMADIS–CBT</div>
+                    <small class="text-muted">Buka pratinjau di Garuda CBT untuk meninjau akun yang cocok atau bentrok. Pratinjau tidak mengubah data.</small>
+                </div>
+                <a
+                    href="{{ $cbtMasterDataDryRunUrl }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline-primary"
+                >
+                    <i class="ti ti-arrows-exchange" aria-hidden="true"></i>
+                    Buka Pratinjau Sinkronisasi
+                </a>
+            </div>
+        @else
+            <div class="alert alert-warning mt-3 mb-0">
+                URL Garuda CBT belum dikonfigurasi dengan HTTPS. Pratinjau sinkronisasi belum tersedia.
+            </div>
+        @endif
     </div>
 </div>
 @endif

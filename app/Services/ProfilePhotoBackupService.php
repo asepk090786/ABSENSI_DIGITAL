@@ -79,7 +79,8 @@ class ProfilePhotoBackupService
         $users = User::whereNotNull('foto')->where('foto', '!=', '')->get();
 
         foreach ($users as $user) {
-            $sourcePath = Storage::disk('public')->path($user->foto);
+            $photo = $user->getRawOriginal('foto');
+            $sourcePath = Storage::disk('public')->path($photo);
             if (! file_exists($sourcePath)) {
                 continue;
             }
@@ -93,7 +94,7 @@ class ProfilePhotoBackupService
                 'name_raw' => $user->name,
                 'username' => $user->username,
                 'email' => $user->email,
-                'foto' => $user->foto,
+                'foto' => $photo,
             ];
         }
 
@@ -401,8 +402,9 @@ class ProfilePhotoBackupService
                     continue;
                 }
 
-                if ($user->foto && Storage::disk('public')->exists($user->foto)) {
-                    Storage::disk('public')->delete($user->foto);
+                $oldPhoto = $user->getRawOriginal('foto');
+                if ($oldPhoto && Storage::disk('public')->exists($oldPhoto)) {
+                    Storage::disk('public')->delete($oldPhoto);
                 }
 
                 $storedPath = 'user_photos/' . basename($entryName);
@@ -414,6 +416,9 @@ class ProfilePhotoBackupService
                 }
 
                 $user->foto = $storedPath;
+                if ($user->siswa_id && $user->status_foto !== 'tidak_layak') {
+                    $user->status_foto = 'menunggu';
+                }
                 $user->save();
                 $importedCount++;
             }
@@ -458,8 +463,9 @@ class ProfilePhotoBackupService
                 continue;
             }
 
-            if ($user->foto && Storage::disk('public')->exists($user->foto)) {
-                Storage::disk('public')->delete($user->foto);
+            $oldPhoto = $user->getRawOriginal('foto');
+            if ($oldPhoto && Storage::disk('public')->exists($oldPhoto)) {
+                Storage::disk('public')->delete($oldPhoto);
             }
 
             $storedPath = 'user_photos/' . basename($sourcePath);
@@ -469,6 +475,9 @@ class ProfilePhotoBackupService
             }
 
             $user->foto = $storedPath;
+            if ($user->siswa_id && $user->status_foto !== 'tidak_layak') {
+                $user->status_foto = 'menunggu';
+            }
             $user->save();
             $importedCount++;
         }

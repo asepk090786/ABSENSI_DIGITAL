@@ -168,6 +168,8 @@
                                             <div class="text-center mb-2">
                                                 @if(!empty($st->foto) && \Storage::disk('public')->exists($st->foto))
                                                     <img src="{{ asset('storage/' . $st->foto) }}" alt="Foto {{ $st->nama }}" class="student-photo img-fluid rounded mx-auto d-block">
+                                                @elseif($st->status_foto === 'tidak_layak')
+                                                    <img src="{{ asset('images/default-avatar-' . ($st->jenis_kelamin === 'P' ? 'female' : 'male') . '.svg') }}" alt="Foto default" class="student-photo img-fluid rounded mx-auto d-block">
                                                 @else
                                                     <div class="student-photo-placeholder bg-light d-flex align-items-center justify-content-center mx-auto">
                                                         <i class="ti ti-user" style="font-size:32px; color:#ccd6df"></i>

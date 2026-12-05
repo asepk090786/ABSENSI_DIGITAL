@@ -26,6 +26,13 @@
                 </h4>
             </div>
             <div class="card-body">
+                @if(!empty($absensiGuruTerkunci ?? null))
+                    <div class="alert alert-warning">
+                        <i class="ti ti-lock me-1"></i>Guru ini tercatat <strong>{{ $absensiGuruTerkunci }}</strong> pada tanggal ini.
+                        Agenda pada jadwal guru ini terisi otomatis dari absensi dan terkunci; form tidak dapat diubah.
+                    </div>
+                @endif
+
                 @if($errors->any())
                     <div class="alert alert-danger">
                         <ul class="mb-0">
@@ -287,7 +294,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const guruSelect = document.getElementById('guruSelect');
     const agendaForm = document.getElementById('agendaForm');
     const submitAgendaButton = document.getElementById('submitAgendaButton');
-    const isTeacherAgendaLocked = {{ ($isSiswaOfficer ?? false) && !empty($existingTeacherAgenda) ? 'true' : 'false' }};
+    const isTeacherAgendaLocked = {{ ($isSiswaOfficer ?? false) && !empty($existingTeacherAgenda) ? 'true' : 'false' }} || {{ !empty($absensiGuruTerkunci ?? null) ? 'true' : 'false' }};
 
     function syncGuruId() {
         if (hiddenGuruId && guruSelect) {

@@ -26,10 +26,38 @@
             <div class="card-header border-0 pt-3 pb-2">
                 <h3 class="card-title">Daftar Asesmen Sumatif</h3>
                 <div class="card-actions d-flex gap-2">
+                    @if($guru && filled($guru->nip))
+                        <form method="POST" action="{{ route('nilai.asesmen.sumatif.sync-cbt') }}">
+                            @csrf
+                            <input type="hidden" name="kelas_id" value="{{ $selectedKelasId }}">
+                            <input type="hidden" name="mapel_id" value="{{ $selectedMapelId }}">
+                            <button type="submit" class="btn btn-outline-primary btn-sm"><i class="ti ti-refresh me-1"></i>Sinkronkan Garuda CBT</button>
+                        </form>
+                    @endif
                     <a href="{{ route('nilai.rekap.sumatif', array_filter(['kelas_id' => $selectedKelasId, 'mapel_id' => $selectedMapelId])) }}" class="btn btn-outline-info btn-sm"><i class="ti ti-eye me-1"></i>View Rekap</a>
                     <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalTambahSumatif"><i class="ti ti-plus me-1"></i>Tambah Data</button>
                 </div>
             </div>
+            @if($errors->has('cbt_sync'))
+                <div class="alert alert-danger mx-3 mt-3 mb-0">{{ $errors->first('cbt_sync') }}</div>
+            @endif
+            @if(session('cbt_sync_summary'))
+                @php($syncSummary = session('cbt_sync_summary'))
+                <div class="alert alert-success mx-3 mt-3 mb-0">
+                    Sinkronisasi CBT selesai: {{ $syncSummary['assessments'] }} asesmen, {{ $syncSummary['students_synced'] }} siswa diproses,
+                    {{ $syncSummary['scores_pending'] }} nilai menunggu hasil final, {{ $syncSummary['students_skipped'] }} siswa dilewati.
+                    @if(!empty($syncSummary['skip_reasons']))
+                        <details class="mt-2">
+                            <summary>Detail data yang dilewati</summary>
+                            <ul class="mb-0 mt-1">
+                                @foreach($syncSummary['skip_reasons'] as $reason => $count)
+                                    <li>{{ str_replace('_', ' ', $reason) }}: {{ $count }}</li>
+                                @endforeach
+                            </ul>
+                        </details>
+                    @endif
+                </div>
+            @endif
             <div class="table-responsive">
                 <table class="table table-vcenter table-striped table-hover">
                     <thead>
@@ -44,19 +72,23 @@
                                 <td class="text-center">
                                     <div class="d-flex justify-content-center gap-2">
                                         <a href="{{ route('nilai.rekap.sumatif', ['kelas_id' => $item->kelas_id, 'mapel_id' => $item->mapel_id]) }}" class="btn btn-sm btn-info text-white" title="Lihat rekap"><i class="ti ti-eye"></i></a>
-                                        <a href="{{ route('nilai.index', array_filter(['kelas_id' => $item->kelas_id, 'mapel_id' => $item->mapel_id, 'tanggal_nilai' => $item->tanggal, 'rencana_pembelajaran_id' => $item->rencana_pembelajaran_id, 'komponen_id' => $item->komponen_id ?? 0, 'assessment_uuid' => $item->assessment_uuid, 'edit' => 1, 'source' => 'asesmen-sumatif'])) }}" class="btn btn-sm btn-primary" title="Input atau edit nilai"><i class="ti ti-edit"></i></a>
-                                        <form action="{{ route('nilai.penilaian.destroy') }}" method="POST" class="d-inline" onsubmit="return confirm('Hapus data asesmen ini beserta nilainya?')">
-                                            @csrf
-                                            @method('DELETE')
-                                            <input type="hidden" name="kelas_id" value="{{ $item->kelas_id }}">
-                                            <input type="hidden" name="mapel_id" value="{{ $item->mapel_id }}">
-                                            <input type="hidden" name="tanggal" value="{{ $item->tanggal }}">
-                                            <input type="hidden" name="komponen_id" value="{{ $item->komponen_id ?? '' }}">
-                                            <input type="hidden" name="assessment_uuid" value="{{ $item->assessment_uuid ?? '' }}">
-                                            <input type="hidden" name="rencana_pembelajaran_id" value="{{ $item->rencana_pembelajaran_id ?? '' }}">
-                                            <input type="hidden" name="return_to" value="asesmen-sumatif">
-                                            <button type="submit" class="btn btn-sm btn-danger" title="Hapus"><i class="ti ti-trash"></i></button>
-                                        </form>
+                                        @if($item->source_system === 'garudacbt')
+                                            <span class="badge bg-blue-lt">Garuda CBT</span>
+                                        @else
+                                            <a href="{{ route('nilai.index', array_filter(['kelas_id' => $item->kelas_id, 'mapel_id' => $item->mapel_id, 'tanggal_nilai' => $item->tanggal, 'rencana_pembelajaran_id' => $item->rencana_pembelajaran_id, 'komponen_id' => $item->komponen_id ?? 0, 'assessment_uuid' => $item->assessment_uuid, 'edit' => 1, 'source' => 'asesmen-sumatif'])) }}" class="btn btn-sm btn-primary" title="Input atau edit nilai"><i class="ti ti-edit"></i></a>
+                                            <form action="{{ route('nilai.penilaian.destroy') }}" method="POST" class="d-inline" onsubmit="return confirm('Hapus data asesmen ini beserta nilainya?')">
+                                                @csrf
+                                                @method('DELETE')
+                                                <input type="hidden" name="kelas_id" value="{{ $item->kelas_id }}">
+                                                <input type="hidden" name="mapel_id" value="{{ $item->mapel_id }}">
+                                                <input type="hidden" name="tanggal" value="{{ $item->tanggal }}">
+                                                <input type="hidden" name="komponen_id" value="{{ $item->komponen_id ?? '' }}">
+                                                <input type="hidden" name="assessment_uuid" value="{{ $item->assessment_uuid ?? '' }}">
+                                                <input type="hidden" name="rencana_pembelajaran_id" value="{{ $item->rencana_pembelajaran_id ?? '' }}">
+                                                <input type="hidden" name="return_to" value="asesmen-sumatif">
+                                                <button type="submit" class="btn btn-sm btn-danger" title="Hapus"><i class="ti ti-trash"></i></button>
+                                            </form>
+                                        @endif
                                     </div>
                                 </td>
                             </tr>

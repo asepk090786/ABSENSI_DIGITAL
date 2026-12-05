@@ -72,7 +72,7 @@ class AdminAbsensiGuruLockEvidenceTest extends TestCase
         $this->actingAs($piket)
             ->get(route('piket.absensi_guru.index', ['tanggal' => $tanggal]))
             ->assertOk()
-            ->assertSee('Terkunci Admin')
+            ->assertDontSee('Terkunci Admin')
             ->assertSee('Tidak dapat diubah')
             ->assertDontSee('data-guru-id="' . $guru->id . '"', false);
 

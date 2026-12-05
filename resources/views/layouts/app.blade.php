@@ -1110,6 +1110,7 @@
         <nav class="sidebar-nav-wrap">
             @php
                 $user = auth()->user();
+                $isTenagaPendidikanSidebar = $user && $user->hasOnlyTenagaPendidikanRole();
                 $isGuru = $user && $user->hasAnyRole(['Guru','Guru Mapel','Guru Kelas','Wali Kelas','Guru BK','Guru Piket','Pembina']);
                 $isGuruPiket = false;
                 if ($isGuru && $user->guru) {
@@ -1134,7 +1135,7 @@
             @php
                 $sidebarRoleNames = $user ? collect($user->roleNames())->map(fn ($name) => mb_strtolower(trim($name))) : collect();
                 $isPengawasSidebar = $sidebarRoleNames->contains('pengawas pembina');
-                $isAdminSidebar = $sidebarRoleNames->intersect(['admin', 'kepala sekolah'])->isNotEmpty() && ! $isPengawasSidebar;
+                $isAdminSidebar = $sidebarRoleNames->intersect(['admin', 'kepala sekolah', 'kepala tata usaha'])->isNotEmpty() && ! $isPengawasSidebar;
                 
                 // AKADEMIK Group - Jadwal & Akademik submenu
                 $isAdminJadwalAkademikActive = request()->routeIs(['jadwal-kbm.*','jadwal_kbm.*','guru_piket.*','rencana_pembelajaran.*','editor_modul.*']);
@@ -1164,7 +1165,45 @@
                 $isAdminInfoActive = request()->routeIs(['profile.panduan','setting.about','help.admin.*']);
             @endphp
 
-            @if($isPengawasSidebar)
+            @if($isTenagaPendidikanSidebar)
+            <ul class="sidebar-nav sidebar-admin-nav">
+                <li class="nav-item">
+                    <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}">
+                        <i class="ti ti-layout-dashboard"></i> Dashboard
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('tenaga_pendidikan.my_data') }}" class="nav-link {{ request()->routeIs('tenaga_pendidikan.my_data*') ? 'active' : '' }}">
+                        <i class="ti ti-id-badge"></i> Data Kepegawaian Saya
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('tugas_tambahan.index') }}" class="nav-link {{ request()->routeIs('tugas_tambahan.*') ? 'active' : '' }}">
+                        <i class="ti ti-briefcase"></i> Tugas Tambahan
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('administrasi_ptk.index') }}" class="nav-link {{ request()->routeIs('administrasi_ptk.*') ? 'active' : '' }}">
+                        <i class="ti ti-folder"></i> Administrasi PTK
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('dokumen_kepegawaian.index') }}" class="nav-link {{ request()->routeIs('dokumen_kepegawaian.*') ? 'active' : '' }}">
+                        <i class="ti ti-file-text"></i> Dokumen Kepegawaian
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('pengajuan.index') }}" class="nav-link {{ request()->routeIs('pengajuan.*') ? 'active' : '' }}">
+                        <i class="ti ti-send"></i> Pengajuan
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('profile.edit') }}" class="nav-link {{ request()->routeIs('profile.edit') ? 'active' : '' }}">
+                        <i class="ti ti-user"></i> Edit Profile
+                    </a>
+                </li>
+            </ul>
+            @elseif($isPengawasSidebar)
             <ul class="sidebar-nav sidebar-admin-nav">
                 <li class="nav-item">
                     <a href="{{ route('home') }}" class="nav-link {{ request()->routeIs('home') ? 'active' : '' }}">
@@ -1271,6 +1310,11 @@
                         <a href="{{ route('mata_pelajaran.index') }}" class="sidebar-admin-link {{ request()->routeIs('mata_pelajaran.*') && !request()->routeIs('tugas_guru.*') ? 'is-active' : '' }}">
                             <i class="ti ti-book"></i> Mata Pelajaran
                         </a>
+                        @if($user->hasRole('Admin'))
+                        <a href="{{ route('integrations.erapor.sso') }}" class="sidebar-admin-link {{ request()->routeIs('integrations.erapor.sso') ? 'is-active' : '' }}">
+                            <i class="ti ti-report-analytics"></i> Login e-Rapor
+                        </a>
+                        @endif
                         @if($user->hasRole('Admin') && ($cbtSsoEnabled ?? false))
                         <a href="{{ route('sso.cbt.login') }}" class="sidebar-admin-link {{ request()->routeIs('sso.cbt.login') ? 'is-active' : '' }}">
                             <i class="ti ti-device-desktop-check"></i> Login CBT
@@ -1346,6 +1390,20 @@
                 <!-- PENGATURAN SISTEM Group -->
                 <li class="nav-item">
                     <div class="sidebar-admin-group">
+                        <div class="sidebar-admin-group-label">Laporan</div>
+                        <a href="{{ route('pelaporan.guru.index') }}" class="sidebar-admin-link {{ request()->routeIs('pelaporan.guru.index') ? 'is-active' : '' }}">
+                            <i class="ti ti-user-off"></i> Laporan Guru
+                        </a>
+                        <a href="{{ route('pelaporan.guru.statistik') }}" class="sidebar-admin-link {{ request()->routeIs('pelaporan.guru.statistik') ? 'is-active' : '' }}">
+                            <i class="ti ti-chart-bar"></i> Statistik
+                        </a>
+                        <a href="{{ route('pelaporan.pelanggaran.index') }}" class="sidebar-admin-link {{ request()->routeIs('pelaporan.pelanggaran.*') ? 'is-active' : '' }}">
+                            <i class="ti ti-alert-triangle"></i> Laporan Pelanggaran Siswa
+                        </a>
+                    </div>
+                </li>
+                <li class="nav-item">
+                    <div class="sidebar-admin-group">
                         <div class="sidebar-admin-group-label">Pengaturan</div>
                         <a href="{{ route('profile.edit') }}" class="sidebar-admin-link {{ request()->routeIs('profile.edit') ? 'is-active' : '' }}">
                             <i class="ti ti-user"></i> Profile
@@ -1355,6 +1413,9 @@
                         </a>
                         <a href="{{ route('setting.semester') }}" class="sidebar-admin-link {{ request()->routeIs('setting.semester*') ? 'is-active' : '' }}">
                             <i class="ti ti-layers"></i> Semester
+                        </a>
+                        <a href="{{ route('setting.kata_terlarang') }}" class="sidebar-admin-link {{ request()->routeIs('setting.kata_terlarang*') ? 'is-active' : '' }}">
+                            <i class="ti ti-ban"></i> Kata Terlarang
                         </a>
                         <a href="{{ route('setting.header') }}" class="sidebar-admin-link {{ request()->routeIs('setting.header*') ? 'is-active' : '' }}">
                             <i class="ti ti-panel-top"></i> Edit Header
@@ -1503,6 +1564,11 @@
                 <li class="nav-item">
                     <a href="{{ route('guru.absensi_guru.laporan') }}" class="nav-link {{ request()->routeIs('guru.absensi_guru.laporan') ? 'active' : '' }}">
                         <i class="ti ti-report"></i> Rekap Absensi Saya
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('guru.absensi_guru.pengajuan') }}" class="nav-link {{ request()->routeIs('guru.absensi_guru.pengajuan*') ? 'active' : '' }}">
+                        <i class="ti ti-calendar-plus"></i> Pengajuan Absensi
                     </a>
                 </li>
                 @endif
@@ -1781,6 +1847,11 @@
                                 </a>
                             </li>
                             <li class="nav-item">
+                                <a href="{{ route('setting.kata_terlarang') }}" class="nav-link {{ request()->routeIs('setting.kata_terlarang*') ? 'active' : '' }}">
+                                    <i class="ti ti-circle-filled"></i> Kata Terlarang
+                                </a>
+                            </li>
+                            <li class="nav-item">
                                 <a href="{{ route('setting.header') }}" class="nav-link {{ request()->routeIs('setting.header*') ? 'active' : '' }}">
                                     <i class="ti ti-circle-filled"></i> Edit Header
                                 </a>
@@ -1908,6 +1979,14 @@
             @yield('page-header')
 
             <!-- Main Yield -->
+            @if(auth()->check() && auth()->user()->siswa_id && auth()->user()->status_foto === 'tidak_layak')
+                <div class="container-fluid mt-3">
+                    <div class="alert alert-warning" role="alert">
+                        Foto profil Anda tidak memenuhi ketentuan kriteria foto profil di SIMADIS dan sementara diganti dengan foto default. Anda wajib
+                        <a href="{{ route('profile.edit') }}" class="alert-link">mengganti foto profil</a>.
+                    </div>
+                </div>
+            @endif
             @yield('content')
         </main>
     </div>

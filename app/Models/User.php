@@ -24,6 +24,7 @@ class User extends Authenticatable
         'password',
         'jenis_kelamin',
         'foto',
+        'status_foto',
         'is_active',
         'role_id',
         'guru_id',
@@ -40,6 +41,11 @@ class User extends Authenticatable
         'password',
         'remember_token',
     ];
+
+    public function getFotoAttribute($value): ?string
+    {
+        return ($this->attributes['status_foto'] ?? null) === 'tidak_layak' ? null : $value;
+    }
 
     public function role()
     {
@@ -69,6 +75,12 @@ class User extends Authenticatable
     public function tenagaPendidikan()
     {
         return $this->belongsTo(TenagaPendidikan::class);
+    }
+
+    public function tenagaPendidikans()
+    {
+        return $this->belongsToMany(TenagaPendidikan::class, 'tenaga_pendidikan_user')
+            ->withTimestamps();
     }
 
     public function getClassPosition(): ?string
@@ -114,6 +126,7 @@ class User extends Authenticatable
     }
 
     protected static array $roleEquivalents = [
+        'Admin' => ['Admin', 'Kepala Tata Usaha'],
         'Kepala Sekolah' => ['Kepala Sekolah', 'Pengawas Pembina'],
         'Pengawas Pembina' => ['Pengawas Pembina', 'Kepala Sekolah'],
     ];
@@ -133,6 +146,12 @@ class User extends Authenticatable
         return $roleNames->contains($needle);
     }
 
+    public function hasAssignedRole(string $roleName): bool
+    {
+        return collect($this->roleNames())
+            ->contains(fn ($name) => mb_strtolower(trim($name)) === mb_strtolower(trim($roleName)));
+    }
+
     public function hasAnyRole(array $roleNames): bool
     {
         foreach ($roleNames as $roleName) {
@@ -142,5 +161,19 @@ class User extends Authenticatable
         }
 
         return false;
+    }
+
+    public function hasOnlyRole(string $roleName): bool
+    {
+        $roleNames = collect($this->roleNames())
+            ->map(fn ($name) => mb_strtolower(trim($name)));
+
+        return $roleNames->count() === 1
+            && $roleNames->contains(mb_strtolower(trim($roleName)));
+    }
+
+    public function hasOnlyTenagaPendidikanRole(): bool
+    {
+        return $this->hasOnlyRole('Tenaga Pendidikan');
     }
 }

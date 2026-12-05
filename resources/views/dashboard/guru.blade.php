@@ -74,6 +74,22 @@
                             <div class="qm-label">Rekap Absensi</div>
                         </a>
                     </div>
+                    @if(auth()->user()->guru_id)
+                    <div class="col-6">
+                        <a href="{{ route('siswa.laporan_pelanggaran.create') }}" class="quick-menu-card">
+                            <div class="qm-icon" style="background:#b45309;"><i class="ti ti-report"></i></div>
+                            <div class="qm-label">Lapor Pelanggaran Siswa</div>
+                        </a>
+                    </div>
+                    @endif
+                    @if(auth()->user()->hasAnyRole(['Wali Kelas', 'Guru BK']))
+                    <div class="col-6">
+                        <a href="{{ route('pelaporan.pelanggaran.index') }}" class="quick-menu-card">
+                            <div class="qm-icon" style="background:#b45309;"><i class="ti ti-clipboard-list"></i></div>
+                            <div class="qm-label">Laporan Pelanggaran Siswa</div>
+                        </a>
+                    </div>
+                    @endif
                     <div class="col-6">
                         <a href="{{ route('agenda_kelas.index') }}" class="quick-menu-card">
                             <div class="qm-icon" style="background:#f59e0b;"><i class="ti ti-file-text"></i></div>

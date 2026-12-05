@@ -6,8 +6,10 @@ use App\Models\TahunAjaran;
 use App\Models\Semester;
 use App\Models\Sekolah;
 use App\Models\ApiKey;
+use App\Models\CbtSsoTicket;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use App\Services\BackupService;
 use App\Services\ProfilePhotoBackupService;
 use App\Services\SettingsManager;
@@ -361,7 +363,30 @@ class SettingController extends Controller
             'standardSiswaMenus' => $standardSiswaMenus,
             'cbtSsoEnabled' => (bool) $settings->get('integrations.cbt_sso.enabled', false),
             'canManageCbtSso' => auth()->user()?->hasRole('Admin') ?? false,
+            'cbtMasterDataDryRunUrl' => $this->cbtMasterDataDryRunUrl(),
         ]);
+    }
+
+    private function cbtMasterDataDryRunUrl(): ?string
+    {
+        $startUrl = (string) config('services.cbt_sso.start_url');
+        $parts = parse_url($startUrl);
+
+        if (
+            ! $parts
+            || ($parts['scheme'] ?? '') !== 'https'
+            || empty($parts['host'])
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+        ) {
+            return null;
+        }
+
+        $authority = $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+
+        return 'https://' . $authority . '/sso/master-data/dry-run';
     }
 
     public function updateMenu(Request $request)
@@ -502,6 +527,7 @@ class SettingController extends Controller
         $data = $request->validate([
             'tahun_ajaran_id' => 'required|integer|exists:tahun_ajaran,id',
             'nama_semester' => 'required|string|in:Semester 1 (Ganjil),Semester 2 (Genap)',
+            'tanggal_mulai' => 'nullable|date_format:Y-m-d',
         ]);
 
         $exists = Semester::where('tahun_ajaran_id', $data['tahun_ajaran_id'])
@@ -538,6 +564,7 @@ class SettingController extends Controller
     {
         $data = $request->validate([
             'nama_semester' => 'required|string|in:Semester 1 (Ganjil),Semester 2 (Genap)',
+            'tanggal_mulai' => 'nullable|date_format:Y-m-d',
         ]);
 
         $exists = Semester::where('tahun_ajaran_id', $semester->tahun_ajaran_id)
@@ -1087,13 +1114,22 @@ class SettingController extends Controller
         $request->validate(['format' => 'nullable|in:sql,zip']);
         $format = $request->get('format', 'sql');
         $svc = new BackupService();
-        $name = $svc->createBackup($format);
+        try {
+            $name = $svc->createBackup($format);
+        } catch (\Throwable $exception) {
+            \Log::error('Database backup failed', [
+                'user_id' => auth()->id(),
+                'exception' => $exception,
+            ]);
+
+            return back()->withErrors('Backup database gagal: ' . $exception->getMessage());
+        }
 
         // If the request asked for immediate download, return the file
         if ($request->boolean('download')) {
             $path = $svc->downloadPath($name);
             if ($path && file_exists($path)) {
-                return response()->download($path, $name)->deleteFileAfterSend(false);
+                return response()->download($path, basename($path))->deleteFileAfterSend(false);
             }
             return back()->withErrors('Gagal membuat backup untuk diunduh');
         }
@@ -1106,7 +1142,7 @@ class SettingController extends Controller
         $svc = new BackupService();
         $path = $svc->downloadPath($name);
         if (! $path) return back()->withErrors('File tidak ditemukan');
-        return response()->download($path, $name);
+        return response()->download($path, basename($path));
     }
 
     public function backupDelete($name)
@@ -1232,10 +1268,18 @@ class SettingController extends Controller
         ini_set('memory_limit', '1024M');
 
         $request->validate([
-            'database_backup' => ['required', 'file', 'mimes:sql,zip', 'max:1048576'],
+            'database_backup' => ['required', 'file', 'mimes:txt,sql,zip', 'extensions:sql,zip', 'max:1048576'],
         ]);
 
         $path = $request->file('database_backup')->store('backups/database/imports');
+        if (! is_string($path)) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => 'File backup gagal disimpan sementara.'], 500);
+            }
+
+            return back()->withErrors('File backup gagal disimpan sementara.');
+        }
+
         $fullPath = storage_path('app/' . $path);
         $svc = new BackupService();
 
@@ -1256,9 +1300,17 @@ class SettingController extends Controller
             }
 
             return back()->withErrors('Import database gagal: ' . $e->getMessage());
+        } finally {
+            if (is_file($fullPath)) {
+                @unlink($fullPath);
+            }
         }
 
         if ($ok) {
+            if (Schema::hasTable('cbt_sso_tickets')) {
+                CbtSsoTicket::query()->delete();
+            }
+
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json(['success' => true, 'message' => 'Import database selesai']);
             }
@@ -1277,12 +1329,10 @@ class SettingController extends Controller
     {
         $v = $request->validate([
             'enabled' => 'nullable|boolean',
-            'time' => 'nullable|date_format:H:i',
             'format' => 'nullable|in:sql,zip',
         ]);
         $settings = new SettingsManager();
         $settings->set('backup.enabled', (bool) ($v['enabled'] ?? false));
-        if (isset($v['time'])) $settings->set('backup.time', $v['time']);
         if (isset($v['format'])) $settings->set('backup.format', $v['format']);
         return back()->with('success','Pengaturan backup disimpan');
     }

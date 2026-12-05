@@ -17,9 +17,12 @@ use App\Exports\NilaiAkhirAsesmenExport;
 use App\Imports\NilaiInputGridImport;
 use App\Imports\NilaiHarianImport;
 use App\Support\NilaiInputNormalizer;
+use App\Services\CbtAssessmentSyncException;
+use App\Services\CbtAssessmentSyncService;
 use Maatwebsite\Excel\Facades\Excel;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Exports\NilaiHarianTemplateExport;
+use Illuminate\Support\Facades\Log;
 
 class NilaiController extends Controller
 {
@@ -678,6 +681,68 @@ class NilaiController extends Controller
             ));
         }
 
+        public function apiRekapNilaiAkhirAsesmen(Request $request)
+        {
+            $validated = $request->validate([
+                'kelas_id' => ['required', 'integer', 'min:1', 'exists:kelas,id'],
+            ]);
+
+            $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+            $semesterAktif = Semester::where('is_active', true)->first();
+            if (! $tahunAjaranAktif || ! $semesterAktif) {
+                return response()->json(['message' => 'Tahun ajaran atau semester aktif belum tersedia.'], 409);
+            }
+
+            $kelasId = (int) $validated['kelas_id'];
+            $mapelIds = JadwalKbm::query()
+                ->where('kelas_id', $kelasId)
+                ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+                ->where('semester_id', $semesterAktif->id)
+                ->distinct()
+                ->orderBy('mata_pelajaran_id')
+                ->pluck('mata_pelajaran_id');
+
+            if ($mapelIds->isEmpty()) {
+                $mapelIds = DB::table('nilai_harian')
+                    ->where('kelas_id', $kelasId)
+                    ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+                    ->where('semester_id', $semesterAktif->id)
+                    ->whereNotNull('nilai')
+                    ->whereNotNull('mapel_id')
+                    ->distinct()
+                    ->orderBy('mapel_id')
+                    ->pluck('mapel_id');
+            }
+
+            $mapels = MataPelajaran::query()
+                ->whereIn('id', $mapelIds)
+                ->orderBy('id')
+                ->get(['id', 'kode_mapel', 'nama_mapel']);
+
+            $data = [];
+            foreach ($mapels as $mapel) {
+                $assessmentData = $this->nilaiAkhirAsesmenData(
+                    $kelasId,
+                    (int) $mapel->id,
+                    (int) $tahunAjaranAktif->id,
+                    (int) $semesterAktif->id,
+                    null
+                );
+
+                foreach ($assessmentData['students'] as $student) {
+                    $score = $student->nilai_akhir;
+                    $data[] = [
+                        'nis' => $student->nis,
+                        'nisn' => $student->nisn,
+                        'kode_mapel' => $mapel->kode_mapel,
+                        'nilai_akhir' => $score === null ? null : (int) round((float) $score),
+                    ];
+                }
+            }
+
+            return response()->json(['data' => $data]);
+        }
+
         public function previewNilaiAkhirAsesmenExport(Request $request)
         {
             $validated = $request->validate([
@@ -1012,6 +1077,123 @@ class NilaiController extends Controller
         ));
     }
 
+    public function updateFormativeAssessmentTitle(Request $request)
+    {
+        $validated = $request->validate([
+            'assessment_uuid' => 'nullable|uuid',
+            'tanggal' => 'required|date',
+            'kelas_id' => 'required|exists:kelas,id',
+            'mapel_id' => 'required|exists:mata_pelajaran,id',
+            'komponen_id' => 'nullable|exists:komponen_nilai,id',
+            'rencana_pembelajaran_id' => 'nullable|exists:rencana_pembelajarans,id',
+            'materi_pelajaran_asal' => 'nullable|string|max:255',
+            'judul' => 'required|string|max:255',
+        ]);
+
+        $title = trim($validated['judul']);
+        if ($title === '') {
+            return back()->withErrors(['judul' => 'Judul penilaian wajib diisi.']);
+        }
+
+        $user = auth()->user();
+        $guru = $user ? $user->guru : null;
+        $isAdminOrKepala = $user && $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
+
+        if (! $isAdminOrKepala) {
+            abort_unless($guru, 403);
+        }
+
+        $buildAssessmentQuery = function () use ($validated, $guru, $isAdminOrKepala) {
+            $query = DB::table('nilai_harian')
+                ->where('tanggal', $validated['tanggal'])
+                ->where('kelas_id', $validated['kelas_id'])
+                ->where('mapel_id', $validated['mapel_id']);
+
+            if (! empty($validated['assessment_uuid'])) {
+                $query->where('assessment_uuid', $validated['assessment_uuid']);
+            } else {
+                $query->whereNull('assessment_uuid');
+
+                if (! empty($validated['materi_pelajaran_asal'])) {
+                    $query->where('materi_pelajaran', $validated['materi_pelajaran_asal']);
+                } else {
+                    $query->where(function ($materiQuery) {
+                        $materiQuery->whereNull('materi_pelajaran')
+                            ->orWhere('materi_pelajaran', '');
+                    });
+                }
+            }
+
+            if (! empty($validated['komponen_id'])) {
+                $query->where('komponen_id', $validated['komponen_id']);
+            } else {
+                $query->whereNull('komponen_id');
+            }
+
+            if (! empty($validated['rencana_pembelajaran_id'])) {
+                $query->where('rencana_pembelajaran_id', $validated['rencana_pembelajaran_id']);
+            } else {
+                $query->whereNull('rencana_pembelajaran_id');
+            }
+
+            if (! $isAdminOrKepala) {
+                $query->where('guru_id', $guru->id);
+            }
+
+            return $query;
+        };
+
+        $hasLinkedPlan = DB::transaction(function () use ($buildAssessmentQuery, $validated, $title, $guru, $isAdminOrKepala) {
+            $records = $buildAssessmentQuery()
+                ->lockForUpdate()
+                ->get(['id', 'rencana_pembelajaran_id']);
+
+            abort_if($records->isEmpty(), 404, 'Penilaian tidak ditemukan atau Anda tidak memiliki akses.');
+
+            $planIds = $records->pluck('rencana_pembelajaran_id')->unique();
+            abort_if($planIds->count() !== 1, 409, 'Penilaian tidak terhubung ke satu rencana pembelajaran yang konsisten.');
+            $planId = $planIds->first();
+
+            if ($planId) {
+                $planQuery = RencanaPembelajaran::query()
+                    ->whereKey($planId)
+                    ->where('kelas_id', $validated['kelas_id'])
+                    ->where('mata_pelajaran_id', $validated['mapel_id']);
+
+                if (! $isAdminOrKepala) {
+                    $planQuery->where('guru_id', $guru->id);
+                }
+
+                $plan = $planQuery->lockForUpdate()->first();
+                abort_unless($plan, 409, 'Rencana/modul ajar terkait tidak ditemukan atau tidak sesuai dengan penilaian.');
+            }
+
+            $updatedCount = $buildAssessmentQuery()->update([
+                'materi_pelajaran' => $title,
+                'updated_at' => now(),
+            ]);
+            abort_if($updatedCount === 0, 409, 'Judul penilaian tidak berhasil diperbarui.');
+
+            if (! $planId) {
+                return false;
+            }
+
+            $plan->judul = $title;
+            $plan->save();
+
+            return true;
+        });
+
+        $message = $hasLinkedPlan
+            ? 'Judul penilaian dan rencana/modul ajar berhasil diperbarui.'
+            : 'Judul penilaian berhasil diperbarui. Penilaian ini tidak memiliki rencana/modul ajar terkait.';
+
+        return redirect()->route('nilai.asesmen.formatif', array_filter([
+            'kelas_id' => $validated['kelas_id'],
+            'mapel_id' => $validated['mapel_id'],
+        ]))->with('success', $message);
+    }
+
     public function asesmenSumatif()
     {
         $user = auth()->user();
@@ -1062,12 +1244,14 @@ class NilaiController extends Controller
                 'nh.assessment_uuid',
                 'nh.materi_pelajaran',
                 'nh.jenis_penilaian',
+                'nh.source_system',
                 'k.nama_kelas as kelas',
                 'mp.nama_mapel as mapel',
                 DB::raw("COALESCE(NULLIF(nh.materi_pelajaran, ''), NULLIF(nh.jenis_penilaian, ''), kn.nama_komponen, 'Asesmen Sumatif') as judul"),
                 DB::raw('AVG(CASE WHEN nh.nilai IS NOT NULL THEN nh.nilai END) as nilai_rata'),
                 DB::raw('COUNT(CASE WHEN nh.nilai IS NOT NULL THEN 1 END) as siswa_terisi'),
-                DB::raw('COUNT(DISTINCT nh.siswa_id) as total_siswa')
+                DB::raw('COUNT(DISTINCT nh.siswa_id) as total_siswa'),
+                DB::raw("COUNT(CASE WHEN nh.source_system = 'garudacbt' AND nh.nilai IS NULL THEN 1 END) as nilai_menunggu")
             )
             ->groupBy(
                 'nh.kelas_id',
@@ -1078,6 +1262,7 @@ class NilaiController extends Controller
                 'nh.assessment_uuid',
                 'nh.materi_pelajaran',
                 'nh.jenis_penilaian',
+                'nh.source_system',
                 'k.nama_kelas',
                 'mp.nama_mapel',
                 'kn.nama_komponen'
@@ -1112,8 +1297,10 @@ class NilaiController extends Controller
                 'tanggal' => $row->tanggal ? \Carbon\Carbon::parse($row->tanggal)->format('Y-m-d') : null,
                 'tanggal_display' => $row->tanggal ? \Carbon\Carbon::parse($row->tanggal)->format('d/m/Y') : '-',
                 'assessment_uuid' => $row->assessment_uuid,
+                'source_system' => $row->source_system,
                 'nilai' => $row->nilai_rata !== null ? number_format((float) $row->nilai_rata, 2) : '-',
-                'keterangan' => ($row->siswa_terisi ?? 0) . '/' . ($row->total_siswa ?? 0) . ' siswa terisi',
+                'keterangan' => ($row->siswa_terisi ?? 0) . '/' . ($row->total_siswa ?? 0) . ' siswa terisi'
+                    . (($row->nilai_menunggu ?? 0) > 0 ? ' - ' . $row->nilai_menunggu . ' nilai menunggu CBT' : ''),
                 'komponen_id' => $row->komponen_id,
                 'rencana_pembelajaran_id' => $row->rencana_pembelajaran_id,
             ];
@@ -1129,6 +1316,49 @@ class NilaiController extends Controller
             'kelasOptions',
             'mapelOptions'
         ));
+    }
+
+    public function syncCbtAssessments(Request $request, CbtAssessmentSyncService $syncService)
+    {
+        $validated = $request->validate([
+            'kelas_id' => 'nullable|exists:kelas,id',
+            'mapel_id' => 'nullable|exists:mata_pelajaran,id',
+        ]);
+        $user = auth()->user();
+        $guru = $user ? $user->guru : null;
+        abort_unless($guru && filled($guru->nip), 403);
+
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+        if (
+            !$tahunAjaranAktif
+            || !$semesterAktif
+            || (int) $semesterAktif->tahun_ajaran_id !== (int) $tahunAjaranAktif->id
+        ) {
+            return back()->withErrors([
+                'cbt_sync' => 'Tahun ajaran aktif dan semester aktif yang terhubung harus tersedia sebelum sinkronisasi.',
+            ]);
+        }
+
+        try {
+            $summary = $syncService->syncTeacher(
+                (string) $guru->nip,
+                $tahunAjaranAktif,
+                $semesterAktif
+            );
+        } catch (CbtAssessmentSyncException $exception) {
+            Log::error('Garuda CBT assessment sync failed.', [
+                'guru_id' => $guru->id,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return redirect()->route('nilai.asesmen.sumatif', array_filter($validated))
+                ->withErrors(['cbt_sync' => $exception->getMessage()]);
+        }
+
+        return redirect()->route('nilai.asesmen.sumatif', array_filter($validated))
+            ->with('cbt_sync_summary', $summary);
     }
 
     public function rekapAsesmenFormatif(Request $request)

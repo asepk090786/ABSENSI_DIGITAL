@@ -7,6 +7,9 @@ use App\Models\AbsensiGuruLog;
 use App\Models\AgendaKelas;
 use App\Models\Guru;
 use App\Models\JadwalKbm;
+use App\Models\PengajuanAbsensiGuru;
+use App\Services\AgendaAbsensiGuruService;
+use App\Services\AgendaKelasStorageService;
 use App\Services\SettingsManager;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -53,8 +56,7 @@ class AdminAbsensiGuruController extends Controller
         $searchGuru = $request->input('search_guru', '');
 
         // Query guru dengan filter
-        $guruQuery = Guru::with('user')
-            ->where('is_active', 1);
+        $guruQuery = $this->scopeAbsensiGuru(Guru::with('user'));
 
         if ($searchGuru) {
             $guruQuery->where(function ($q) use ($searchGuru) {
@@ -112,7 +114,8 @@ class AdminAbsensiGuruController extends Controller
         // Ambil absensi untuk tanggal yang dipilih
         $absensiQuery = AbsensiGuru::whereDate('tanggal', $tanggal);
         $showAbsensiAudit = !$request->routeIs('piket.absensi_guru.*');
-        if ($showAbsensiAudit) {
+        $canViewAuditLog = $showAbsensiAudit && $request->user()->hasAssignedRole('Admin');
+        if ($canViewAuditLog) {
             $absensiQuery->with(['logs', 'pencatat']);
         }
         $absensiHariIni = $absensiQuery->get()->keyBy('guru_id');
@@ -120,10 +123,21 @@ class AdminAbsensiGuruController extends Controller
             ->whereDate('tanggal', $tanggal)
             ->get()
             ->keyBy('guru_id');
-        $activeGuruIds = Guru::where('is_active', 1)->pluck('id');
+        $activeGuruIds = $this->scopeAbsensiGuru(Guru::query())->pluck('id');
         $totalGuruAktif = $activeGuruIds->count();
         $guruTerkunciAktif = $absensiLocks->keys()->intersect($activeGuruIds)->count();
         $allGuruLocked = $totalGuruAktif > 0 && $guruTerkunciAktif === $totalGuruAktif;
+        $canVerifyPengajuan = $request->routeIs('admin.absensi_guru.*')
+            && $request->user()->hasRole('Admin');
+        $pengajuanByGuru = $canVerifyPengajuan
+            ? PengajuanAbsensiGuru::query()
+                ->whereDate('tanggal', $tanggal)
+                ->where('status_verifikasi', PengajuanAbsensiGuru::STATUS_MENUNGGU)
+                ->with('pemohon')
+                ->orderBy('created_at')
+                ->get()
+                ->groupBy('guru_id')
+            : collect();
 
         // Hitung rekap statistik
         $rekapCount = $absensiHariIni->groupBy('status')->map(function ($items) {
@@ -154,12 +168,80 @@ class AdminAbsensiGuruController extends Controller
             'belumAbsensi',
             'routePrefix',
             'showAbsensiAudit',
+            'canViewAuditLog',
             'absensiLocks',
             'canManageLocks',
             'allGuruLocked',
             'totalGuruAktif',
-            'piketPastDateBlocked'
+            'piketPastDateBlocked',
+            'canVerifyPengajuan',
+            'pengajuanByGuru'
         ));
+    }
+
+    public function verifikasiPengajuan(Request $request, PengajuanAbsensiGuru $pengajuan)
+    {
+        $validated = $request->validate([
+            'keputusan' => 'required|in:disetujui,ditolak',
+        ]);
+
+        $statusVerifikasi = $validated['keputusan'];
+
+        DB::transaction(function () use ($request, $pengajuan, $statusVerifikasi) {
+            $pengajuan = PengajuanAbsensiGuru::query()
+                ->whereKey($pengajuan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            abort_unless(
+                $pengajuan->status_verifikasi === PengajuanAbsensiGuru::STATUS_MENUNGGU,
+                422,
+                'Pengajuan ini sudah diverifikasi.'
+            );
+
+            if ($statusVerifikasi === PengajuanAbsensiGuru::STATUS_DISETUJUI) {
+                $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+                $semester = DB::table('semester')->where('is_active', 1)->first();
+                [$absensi, $oldStatus] = $this->saveAttendance(
+                    [
+                        'guru_id' => $pengajuan->guru_id,
+                        'tanggal' => $pengajuan->tanggal->toDateString(),
+                    ],
+                    [
+                        'pencatat_guru_id' => $request->user()->guru?->id,
+                        'status' => $pengajuan->status_absensi,
+                        'keterangan' => $pengajuan->keterangan,
+                        'tahun_ajaran_id' => $tahun->id ?? null,
+                        'semester_id' => $semester->id ?? null,
+                    ]
+                );
+            }
+
+            $pengajuan->update([
+                'status_verifikasi' => $statusVerifikasi,
+                'diverifikasi_oleh' => $request->user()->id,
+                'diverifikasi_pada' => now(),
+            ]);
+        });
+
+        $message = $statusVerifikasi === PengajuanAbsensiGuru::STATUS_DISETUJUI
+            ? 'Pengajuan disetujui dan absensi harian guru diperbarui.'
+            : 'Pengajuan absensi ditolak.';
+
+        return redirect()->route('admin.absensi_guru.index', ['tanggal' => $pengajuan->tanggal->toDateString()])
+            ->with('success', $message);
+    }
+
+    public function buktiPengajuan(PengajuanAbsensiGuru $pengajuan)
+    {
+        abort_unless(
+            auth()->user()?->hasRole('Admin')
+            && $pengajuan->bukti_path
+            && Storage::disk('local')->exists($pengajuan->bukti_path),
+            404
+        );
+
+        return Storage::disk('local')->download($pengajuan->bukti_path, $pengajuan->bukti_nama);
     }
 
     public function store(Request $request)
@@ -197,6 +279,15 @@ class AdminAbsensiGuruController extends Controller
 
         $this->ensurePiketCanChangeAttendance($request, [$validated['guru_id']], $tanggalAbsensi[0]);
         $this->validateEvidenceStatus($request, $validated['status']);
+
+        $evidenceMissing = false;
+        if ($this->piketRequiresEvidence($request, $validated['status'])
+            && ! $request->hasFile('bukti')
+            && ! $this->hasStoredEvidence((int) $validated['guru_id'], $validated['tanggal'])) {
+            $validated['status'] = 'tidak_hadir';
+            $validated['keterangan'] = 'Tanpa keterangan';
+            $evidenceMissing = true;
+        }
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
@@ -244,7 +335,6 @@ class AdminAbsensiGuruController extends Controller
                         ],
                         $valuesUntukTanggal
                     );
-                    $this->recordAdminAudit($request, $absensi, $oldStatus);
 
                     if ($removedEvidencePath) {
                         $removedEvidencePaths[] = $removedEvidencePath;
@@ -286,6 +376,9 @@ class AdminAbsensiGuruController extends Controller
         $successMessage = $hasDateRange
             ? 'Absensi guru berhasil disimpan dan dikunci dari ' . Carbon::parse($tanggalMulai)->format('d/m/Y') . ' sampai ' . Carbon::parse($tanggalSelesai)->format('d/m/Y') . '.'
             : 'Absensi guru berhasil disimpan.';
+        if ($evidenceMissing) {
+            $successMessage = 'Absensi guru disimpan sebagai Tanpa Keterangan karena bukti Sakit/Izin tidak diunggah.';
+        }
 
         return redirect()->route($this->routeName($request, 'index'), ['tanggal' => $tanggalRedirect])
             ->with('success', $successMessage);
@@ -320,6 +413,12 @@ class AdminAbsensiGuruController extends Controller
                     if (!$status) {
                         continue;
                     }
+                    $keterangan = $item['keterangan'] ?? null;
+                    if ($this->piketRequiresEvidence($request, $status)
+                        && ! $this->hasStoredEvidence((int) $guruId, $validated['tanggal'])) {
+                        $status = 'tidak_hadir';
+                        $keterangan = 'Tanpa keterangan';
+                    }
                     [$absensi, $oldStatus, $removedEvidencePath] = $this->saveAttendance(
                         [
                             'guru_id' => (int) $guruId,
@@ -328,12 +427,11 @@ class AdminAbsensiGuruController extends Controller
                         [
                             'pencatat_guru_id' => $adminId,
                             'status' => $status,
-                            'keterangan' => $item['keterangan'] ?? null,
+                            'keterangan' => $keterangan,
                             'tahun_ajaran_id' => $tahun->id ?? null,
                             'semester_id' => $semester->id ?? null,
                         ]
                     );
-                    $this->recordAdminAudit($request, $absensi, $oldStatus);
                     if ($removedEvidencePath) {
                         $removedEvidencePaths[] = $removedEvidencePath;
                     }
@@ -364,7 +462,7 @@ class AdminAbsensiGuruController extends Controller
         $semester = DB::table('semester')->where('is_active', 1)->first();
         $adminId = auth()->user()->guru?->id;
 
-        $guruIds = Guru::where('is_active', 1)->pluck('id');
+        $guruIds = $this->scopeAbsensiGuru(Guru::query())->pluck('id');
         $lockedGuruIds = $this->lockedGuruIds($guruIds, $validated['tanggal']);
         if ($request->routeIs('piket.absensi_guru.*')) {
             $guruIds = $guruIds->diff($lockedGuruIds);
@@ -392,7 +490,6 @@ class AdminAbsensiGuruController extends Controller
                             'semester_id' => $semester->id ?? null,
                         ]
                     );
-                    $this->recordAdminAudit($request, $absensi, $oldStatus);
                     if ($removedEvidencePath) {
                         $removedEvidencePaths[] = $removedEvidencePath;
                     }
@@ -432,6 +529,7 @@ class AdminAbsensiGuruController extends Controller
             if ($absensi) {
                 $evidencePath = $absensi->bukti_path;
                 $absensi->delete();
+                $this->hapusAgendaTerkunciAbsensi((int) $validated['guru_id'], $validated['tanggal']);
                 $this->deleteEvidenceFile($evidencePath);
             }
 
@@ -489,7 +587,7 @@ class AdminAbsensiGuruController extends Controller
             'locked' => 'required|boolean',
         ]);
         $tanggal = $validated['tanggal'];
-        $guruIds = Guru::where('is_active', 1)->pluck('id');
+        $guruIds = $this->scopeAbsensiGuru(Guru::query())->pluck('id');
 
         DB::transaction(function () use ($validated, $tanggal, $guruIds, $request) {
             $locks = DB::table('absensi_guru_locks')->whereDate('tanggal', $tanggal);
@@ -531,9 +629,8 @@ class AdminAbsensiGuruController extends Controller
 
         $guru = $isPersonalReport
             ? collect()
-            : Guru::where('is_active', 1)->orderBy('nama')->get();
-        $guruUntukRekap = Guru::with('user')
-            ->where('is_active', 1)
+            : $this->scopeAbsensiGuru(Guru::query())->orderBy('nama')->get();
+        $guruUntukRekap = $this->scopeAbsensiGuru(Guru::with('user'))
             ->when($isPersonalReport || $request->filled('guru_id'), fn ($query) => $query->whereKey($guruId))
             ->orderBy('nama')
             ->get();
@@ -637,19 +734,20 @@ class AdminAbsensiGuruController extends Controller
             : 'admin.absensi_guru';
     }
 
-    private function recordAdminAudit(Request $request, AbsensiGuru $absensi, ?string $oldStatus): void
+    private function recordAudit(AbsensiGuru $absensi, ?string $oldStatus, ?string $oldKeterangan): void
     {
-        if ($request->routeIs('piket.absensi_guru.*')) {
-            return;
-        }
-
+        $request = request();
         $user = $request->user();
         AbsensiGuruLog::create([
             'absensi_guru_id' => $absensi->id,
             'user_id' => $user?->id,
             'actor_name' => $user?->guru?->nama ?: ($user?->name ?? 'Pengguna'),
+            'actor_role' => collect($user?->roleNames())->implode(', ') ?: null,
             'old_status' => $oldStatus,
             'new_status' => $absensi->status,
+            'old_keterangan' => $oldKeterangan,
+            'new_keterangan' => $absensi->keterangan,
+            'ip_address' => $request->ip(),
         ]);
     }
 
@@ -659,6 +757,7 @@ class AdminAbsensiGuruController extends Controller
             ->whereDate('tanggal', $keys['tanggal'])
             ->first();
         $oldStatus = $existing?->status;
+        $oldKeterangan = $existing?->keterangan;
         $removedEvidencePath = null;
         $hasNewEvidence = array_key_exists('bukti_path', $values);
         $evidenceAllowed = in_array($values['status'], ['izin', 'sakit', 'dinas_luar'], true);
@@ -672,10 +771,26 @@ class AdminAbsensiGuruController extends Controller
             $values['bukti_token'] = null;
         }
 
+        $values['kepegawaian_verified_at'] = auth()->user()?->hasAssignedRole('Kepala Tata Usaha')
+            ? now()
+            : null;
+
         $absensi = $existing ?? new AbsensiGuru($keys);
         $absensi->fill($values)->save();
+        $this->recordAudit($absensi, $oldStatus, $oldKeterangan);
+        $this->sinkronAgendaDariAbsensi($absensi);
 
         return [$absensi, $oldStatus, $removedEvidencePath];
+    }
+
+    private function sinkronAgendaDariAbsensi(AbsensiGuru $absensi): void
+    {
+        app(AgendaAbsensiGuruService::class)->sinkron($absensi);
+    }
+
+    private function hapusAgendaTerkunciAbsensi(int $guruId, string $tanggal): void
+    {
+        app(AgendaAbsensiGuruService::class)->hapusTerkunci($guruId, $tanggal);
     }
 
     private function ensurePiketCanChangeAttendance(Request $request, array $guruIds, string $tanggal): void
@@ -720,6 +835,29 @@ class AdminAbsensiGuruController extends Controller
                 'bukti' => 'Bukti hanya dapat diunggah untuk status Izin, Sakit, atau Dinas Luar.',
             ]);
         }
+    }
+
+    private function scopeAbsensiGuru($query)
+    {
+        $excludedRoles = ['Admin', 'Pengawas Pembina'];
+
+        return $query->where('is_active', 1)->whereDoesntHave('user', function ($user) use ($excludedRoles) {
+            $user->whereHas('role', fn ($role) => $role->whereIn('role_name', $excludedRoles))
+                ->orWhereHas('roles', fn ($role) => $role->whereIn('role_name', $excludedRoles));
+        });
+    }
+
+    private function piketRequiresEvidence(Request $request, string $status): bool
+    {
+        return $request->routeIs('piket.absensi_guru.*') && in_array($status, ['izin', 'sakit'], true);
+    }
+
+    private function hasStoredEvidence(int $guruId, string $tanggal): bool
+    {
+        return AbsensiGuru::where('guru_id', $guruId)
+            ->whereDate('tanggal', $tanggal)
+            ->whereNotNull('bukti_path')
+            ->exists();
     }
 
     private function deleteEvidenceFile(?string $path): void

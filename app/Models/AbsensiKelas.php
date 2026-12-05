@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Services\AttendanceChangeLog;
 
 class AbsensiKelas extends Model
 {
@@ -69,6 +70,14 @@ class AbsensiKelas extends Model
     protected static function booted()
     {
         static::deleting(function (AbsensiKelas $absensiKelas) {
+            $absensiKelas->absensiSiswa()->get()->each(function (AbsensiSiswa $absensiSiswa) {
+                app(AttendanceChangeLog::class)->recordModelChange(
+                    $absensiSiswa,
+                    'hapus',
+                    $absensiSiswa->getAttributes(),
+                    []
+                );
+            });
             $absensiKelas->absensiSiswa()->delete();
         });
     }

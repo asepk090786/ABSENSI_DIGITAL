@@ -46,4 +46,9 @@ return [
         'callback_url' => env('CBT_SSO_CALLBACK_URL'),
     ],
 
+    'cbt_assessment_feed' => [
+        'url' => env('CBT_ASSESSMENT_FEED_URL'),
+        'api_key' => env('CBT_ASSESSMENT_FEED_API_KEY'),
+    ],
+
 ];

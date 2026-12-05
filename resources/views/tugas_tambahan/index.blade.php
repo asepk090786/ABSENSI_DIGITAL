@@ -12,9 +12,11 @@
                 </h2>
             </div>
             <div class="col-auto">
+                @if(!auth()->user()->hasOnlyTenagaPendidikanRole())
                 <a href="{{ route('tugas_tambahan.create') }}" class="btn btn-primary">
                     <i class="ti ti-plus me-1"></i> Tambah Data
                 </a>
+                @endif
             </div>
         </div>
     </div>
@@ -62,6 +64,7 @@
                                         </td>
                                         <td>
                                             <div class="btn-group" role="group">
+                                                @if(!auth()->user()->hasOnlyTenagaPendidikanRole())
                                                 <a href="{{ route('tugas_tambahan.edit', $item->id) }}" class="btn btn-sm btn-icon btn-warning" title="Edit">
                                                     <i class="ti ti-edit"></i>
                                                 </a>
@@ -72,6 +75,11 @@
                                                         <i class="ti ti-trash"></i>
                                                     </button>
                                                 </form>
+                                                @else
+                                                <a href="{{ route('tugas_tambahan.show', $item->id) }}" class="btn btn-sm btn-icon btn-info" title="Lihat">
+                                                    <i class="ti ti-eye"></i>
+                                                </a>
+                                                @endif
                                             </div>
                                         </td>
                                     </tr>

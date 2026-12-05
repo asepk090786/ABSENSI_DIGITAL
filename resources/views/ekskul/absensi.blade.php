@@ -120,6 +120,9 @@
                                         @php
                                             $foto = $s->siswa->user->foto ?? null;
                                             $fotoUrl = $foto ? (str_contains($foto, '://') ? $foto : asset('storage/' . $foto)) : null;
+                                            if (! $fotoUrl && $s->siswa->user?->status_foto === 'tidak_layak') {
+                                                $fotoUrl = asset('images/default-avatar-' . ($s->siswa->jenis_kelamin === 'P' ? 'female' : 'male') . '.svg');
+                                            }
                                         @endphp
                                         @if($fotoUrl)
                                         <img src="{{ $fotoUrl }}" alt="" class="rounded-circle" style="width:36px;height:36px;object-fit:cover;">
@@ -173,6 +176,9 @@
                                 $existingKeterangan = $existingAbsensi->get($s->siswa_id)->keterangan ?? '';
                                 $foto = $s->siswa->user->foto ?? null;
                                 $fotoUrl = $foto ? (str_contains($foto, '://') ? $foto : asset('storage/' . $foto)) : null;
+                                if (! $fotoUrl && $s->siswa->user?->status_foto === 'tidak_layak') {
+                                    $fotoUrl = asset('images/default-avatar-' . ($s->siswa->jenis_kelamin === 'P' ? 'female' : 'male') . '.svg');
+                                }
                             @endphp
                             <div class="grid-card">
                                 @if($fotoUrl)

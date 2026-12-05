@@ -19,12 +19,14 @@ class AbsensiGuru extends Model
         'keterangan',
         'bukti_path',
         'bukti_token',
+        'kepegawaian_verified_at',
         'tahun_ajaran_id',
         'semester_id',
     ];
 
     protected $casts = [
         'tanggal' => 'date',
+        'kepegawaian_verified_at' => 'datetime',
     ];
 
     public function guru()

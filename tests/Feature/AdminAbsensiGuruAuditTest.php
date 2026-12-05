@@ -67,7 +67,9 @@ class AdminAbsensiGuruAuditTest extends TestCase
             ->assertOk()
             ->assertSee('btn-success', false)
             ->assertSee('Edit')
-            ->assertSee('Guru Piket mengubah status:')
+            ->assertSee('Detail')
+            ->assertSee('Log Absensi')
+            ->assertSee('Mengubah')
             ->assertSee('Hadir')
             ->assertSee('Sakit')
             ->assertSee('Catatan diperbarui');
@@ -160,13 +162,13 @@ class AdminAbsensiGuruAuditTest extends TestCase
         $this->assertSame('hadir', AbsensiGuru::where('guru_id', $targetGuru->id)
             ->whereDate('tanggal', $tanggal)
             ->value('status'));
-        $this->assertDatabaseCount('absensi_guru_logs', 0);
+        $this->assertDatabaseCount('absensi_guru_logs', 1);
 
         $this->actingAs($actor)
             ->get(route('piket.absensi_guru.index', ['tanggal' => $tanggal]))
             ->assertOk()
             ->assertSee('>Input', false)
-            ->assertDontSee('class="absensi-audit-log"', false);
+            ->assertDontSee('Log Absensi');
     }
 
     private function createUserWithRole(string $roleName, ?Guru $guru = null): User

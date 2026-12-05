@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\TugasTambahan;
 use App\Models\TenagaPendidikan;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Tugas Tambahan Controller
@@ -15,9 +16,14 @@ class TugasTambahanController extends Controller
 {
     public function index()
     {
-        $items = TugasTambahan::with('tenagaPendidikan')
-            ->orderBy('created_at', 'desc')
-            ->paginate(20);
+        $query = TugasTambahan::with('tenagaPendidikan')->orderBy('created_at', 'desc');
+        $user = auth()->user();
+        if ($user->hasOnlyTenagaPendidikanRole()) {
+            $tenagaPendidikanId = $user->tenaga_pendidikan_id;
+            $query->where('tenaga_pendidikan_id', $tenagaPendidikanId);
+        }
+
+        $items = $query->paginate(20);
         return view('tugas_tambahan.index', compact('items'));
     }
 
@@ -46,20 +52,22 @@ class TugasTambahanController extends Controller
             ->with('success', 'Tugas tambahan berhasil ditambahkan');
     }
 
-    public function show(TugasTambahan $tugaTambahan)
+    public function show(TugasTambahan $tugasTambahan)
     {
-        return view('tugas_tambahan.show', compact('tugaTambahan'));
+        $this->ensureCanAccessTask($tugasTambahan);
+
+        return view('tugas_tambahan.show', compact('tugasTambahan'));
     }
 
-    public function edit(TugasTambahan $tugaTambahan)
+    public function edit(TugasTambahan $tugasTambahan)
     {
         $tenagaPendidikan = TenagaPendidikan::where('is_active', true)
             ->orderBy('nama')
             ->get();
-        return view('tugas_tambahan.edit', compact('tugaTambahan', 'tenagaPendidikan'));
+        return view('tugas_tambahan.edit', compact('tugasTambahan', 'tenagaPendidikan'));
     }
 
-    public function update(Request $request, TugasTambahan $tugaTambahan)
+    public function update(Request $request, TugasTambahan $tugasTambahan)
     {
         $validated = $request->validate([
             'tenaga_pendidikan_id' => 'required|exists:tenaga_pendidikan,id',
@@ -70,17 +78,28 @@ class TugasTambahanController extends Controller
 
         $validated['is_active'] = $validated['is_active'] ?? true;
 
-        $tugaTambahan->update($validated);
+        $tugasTambahan->update($validated);
 
         return redirect()->route('tugas_tambahan.index')
             ->with('success', 'Tugas tambahan berhasil diperbarui');
     }
 
-    public function destroy(TugasTambahan $tugaTambahan)
+    public function destroy(TugasTambahan $tugasTambahan)
     {
-        $tugaTambahan->delete();
+        $tugasTambahan->delete();
 
         return redirect()->route('tugas_tambahan.index')
             ->with('success', 'Tugas tambahan berhasil dihapus');
+    }
+
+    private function ensureCanAccessTask(TugasTambahan $task): void
+    {
+        $user = auth()->user();
+        if (
+            $user->hasOnlyTenagaPendidikanRole()
+            && (int) $task->tenaga_pendidikan_id !== (int) $user->tenaga_pendidikan_id
+        ) {
+            throw new HttpException(403, 'Unauthorized');
+        }
     }
 }

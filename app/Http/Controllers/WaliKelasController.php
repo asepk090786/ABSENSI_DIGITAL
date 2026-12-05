@@ -279,7 +279,7 @@ class WaliKelasController extends Controller
             ->leftJoin('users as u', 'u.siswa_id', '=', 's.id')
             ->where('s.kelas_id', $kelasBinaan->id)
             ->orderBy('s.nama')
-            ->select('s.id', DB::raw('COALESCE(NULLIF(s.nama, \'\'), u.name, s.nama) as nama'), 's.nis', DB::raw('COALESCE(u.foto, null) as foto'))
+            ->select('s.id', DB::raw('COALESCE(NULLIF(s.nama, \'\'), u.name, s.nama) as nama'), 's.nis', 's.jenis_kelamin', 'u.status_foto', DB::raw("CASE WHEN u.status_foto = 'tidak_layak' THEN NULL ELSE u.foto END as foto"))
             ->get();
 
         $dailyStatusRows = DB::table('absensi_siswa as asw')

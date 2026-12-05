@@ -60,7 +60,23 @@
                                     <td>{{ $item->no }}</td>
                                     <td>{{ $item->kelas }}</td>
                                     <td>{{ $item->mapel }}</td>
-                                    <td>{{ $item->judul }}</td>
+                                    <td>
+                                        <form method="POST" action="{{ route('nilai.asesmen.formatif.judul.update') }}" class="d-flex align-items-center gap-2">
+                                            @csrf
+                                            @method('PATCH')
+                                            <input type="hidden" name="assessment_uuid" value="{{ $item->assessment_uuid }}">
+                                            <input type="hidden" name="tanggal" value="{{ $item->tanggal }}">
+                                            <input type="hidden" name="kelas_id" value="{{ $item->kelas_id }}">
+                                            <input type="hidden" name="mapel_id" value="{{ $item->mapel_id }}">
+                                            <input type="hidden" name="komponen_id" value="{{ $item->komponen_id ?? '' }}">
+                                            <input type="hidden" name="rencana_pembelajaran_id" value="{{ $item->rencana_pembelajaran_id ?? '' }}">
+                                            <input type="hidden" name="materi_pelajaran_asal" value="{{ $item->materi_pelajaran ?? '' }}">
+                                            <input type="text" name="judul" class="form-control form-control-sm" value="{{ $item->judul }}" maxlength="255" aria-label="Judul penilaian" style="min-width: 180px" required>
+                                            <button type="submit" class="btn btn-sm btn-outline-primary" title="Simpan judul">
+                                                <i class="ti ti-device-floppy"></i>
+                                            </button>
+                                        </form>
+                                    </td>
                                     <td>{{ $item->tanggal_display ?? $item->tanggal ?? '-' }}</td>
                                     <td>{{ $item->nilai }}</td>
                                     <td>{{ $item->keterangan }}</td>

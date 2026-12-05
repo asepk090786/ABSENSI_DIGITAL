@@ -20,11 +20,8 @@
                     <input type="checkbox" class="form-check-input" id="backup_enabled" name="enabled" value="1" {{ data_get($backupSettings,'backup.enabled',false) ? 'checked' : '' }}>
                     <label class="form-check-label" for="backup_enabled">Aktifkan backup otomatis</label>
                 </div>
+                <p class="text-muted">Jadwal backup: setiap hari pukul 06.00, 12.00, dan 17.00 WIB.</p>
                 <div class="row">
-                    <div class="col-md-3">
-                        <label>Waktu (HH:MM)</label>
-                        <input type="time" name="time" class="form-control" value="{{ data_get($backupSettings,'backup.time','02:00') }}">
-                    </div>
                     <div class="col-md-3">
                         <label>Format</label>
                         <select name="format" class="form-control">
@@ -65,6 +62,7 @@
                 </select>
                 <button class="btn btn-success">Buat & Unduh Backup Sekarang</button>
             </form>
+            <div class="form-text mt-2">Format SQL menghasilkan satu file .sql. Format ZIP berisi satu file database.sql.</div>
         </div>
     </div>
 
@@ -166,7 +164,7 @@
                     <div class="mb-3">
                         <label class="form-label">Pilih File Backup Database</label>
                         <input type="file" name="database_backup" class="form-control" accept=".sql,.zip" required>
-                        <div class="form-text">Format yang didukung: .sql atau .zip (berisi file .sql)</div>
+                        <div class="form-text">Format yang didukung: .sql atau .zip (berisi database.sql atau backup lama).</div>
                     </div>
                     <div id="importDatabaseProgress" class="d-none">
                         <div class="alert alert-info" role="status" aria-live="polite">

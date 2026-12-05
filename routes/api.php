@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\MobileApiController;
 use App\Http\Controllers\Api\CbtMasterDataController;
 use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\CbtSsoController;
+use App\Http\Controllers\NilaiController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -18,6 +19,7 @@ Route::get('/students', [MobileApiController::class, 'students'])->middleware('a
 Route::get('/teachers', [MobileApiController::class, 'teachers'])->middleware('auth:sanctum');
 Route::get('/schedule', [MobileApiController::class, 'schedule'])->middleware('auth:sanctum');
 Route::get('/master-data', [MasterDataController::class, 'index'])->middleware('api.key');
+Route::get('/nilai/rekap/akhir-asesmen', [NilaiController::class, 'apiRekapNilaiAkhirAsesmen'])->middleware('api.key');
 Route::get('/cbt/master-data', [CbtMasterDataController::class, 'index'])->middleware('api.key');
 Route::get('/cbt/students/{student}/photo', [CbtMasterDataController::class, 'studentPhoto'])
     ->whereNumber('student')

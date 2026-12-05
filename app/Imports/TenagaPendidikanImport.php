@@ -9,9 +9,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Maatwebsite\Excel\Concerns\ToCollection;
-use Maatwebsite\Excel\Concerns\WithHeadingRow;
 
-class TenagaPendidikanImport implements ToCollection, WithHeadingRow
+class TenagaPendidikanImport implements ToCollection
 {
     protected $errors = [];
     protected $updated = 0;
@@ -25,6 +24,32 @@ class TenagaPendidikanImport implements ToCollection, WithHeadingRow
 
     public function collection(Collection $rows)
     {
+        $headerRowIndex = null;
+        $headerColumns = [];
+
+        foreach ($rows as $index => $row) {
+            $columns = [];
+
+            foreach ($row as $columnIndex => $heading) {
+                $key = $this->normalizeHeading($heading);
+                if ($key !== '') {
+                    $columns[$key] = $columnIndex;
+                }
+            }
+
+            if (isset($columns['nama'], $columns['jenis_kelamin'])) {
+                $headerRowIndex = $index;
+                $headerColumns = $columns;
+                break;
+            }
+        }
+
+        if ($headerRowIndex === null) {
+            $this->pushError(0, 'Header kolom nama dan jenis_kelamin tidak ditemukan.');
+
+            return;
+        }
+
         $roleTenagaPendidikan = Role::where('role_name', 'Tenaga Pendidikan')->first();
 
         if (!$roleTenagaPendidikan) {
@@ -32,8 +57,21 @@ class TenagaPendidikanImport implements ToCollection, WithHeadingRow
             return;
         }
 
-        foreach ($rows as $index => $row) {
-            $rowNumber = $index + 2;
+        foreach ($rows as $index => $rawRow) {
+            if ($index <= $headerRowIndex) {
+                continue;
+            }
+
+            $rowNumber = $index + 1;
+            $row = [];
+
+            foreach ($headerColumns as $key => $columnIndex) {
+                $row[$key] = $rawRow[$columnIndex] ?? null;
+            }
+
+            if (collect($row)->every(fn ($value) => $value === null || trim((string) $value) === '')) {
+                continue;
+            }
 
             try {
                 $jenisKelamin = $this->normalizeJenisKelamin($row['jenis_kelamin'] ?? null);
@@ -146,6 +184,15 @@ class TenagaPendidikanImport implements ToCollection, WithHeadingRow
                 $this->pushError($rowNumber, 'Error: ' . $e->getMessage());
             }
         }
+    }
+
+    private function normalizeHeading($heading): string
+    {
+        if (! is_scalar($heading)) {
+            return '';
+        }
+
+        return trim(preg_replace('/[^a-z0-9]+/', '_', strtolower(trim((string) $heading))), '_');
     }
 
     private function normalizeJenisKelamin($value): ?string

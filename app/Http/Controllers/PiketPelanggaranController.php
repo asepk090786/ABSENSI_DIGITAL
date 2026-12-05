@@ -6,6 +6,8 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\JenisPelanggaran;
+use App\Models\AbsensiSiswa;
+use App\Services\AttendanceChangeLog;
 
 class PiketPelanggaranController extends Controller
 {
@@ -199,6 +201,7 @@ class PiketPelanggaranController extends Controller
                     ->first();
 
                 if ($existingAbsensiSiswa) {
+                    $attendance = AbsensiSiswa::find($existingAbsensiSiswa->id);
                     DB::table('absensi_siswa')
                         ->where('id', $existingAbsensiSiswa->id)
                         ->update([
@@ -206,6 +209,17 @@ class PiketPelanggaranController extends Controller
                             'keterangan' => $keterangan,
                             'updated_at' => now(),
                         ]);
+                    if ($attendance) {
+                        app(AttendanceChangeLog::class)->recordModelChange(
+                            $attendance,
+                            'edit',
+                            (array) $existingAbsensiSiswa,
+                            array_merge((array) $existingAbsensiSiswa, [
+                                'status' => $normalizedStatus,
+                                'keterangan' => $keterangan,
+                            ])
+                        );
+                    }
                 } else {
                     DB::table('absensi_siswa')->insert([
                         'absensi_kelas_id' => $absensiId,
@@ -215,6 +229,17 @@ class PiketPelanggaranController extends Controller
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
+                    $attendance = AbsensiSiswa::where('absensi_kelas_id', $absensiId)
+                        ->where('siswa_id', $siswaId)
+                        ->first();
+                    if ($attendance) {
+                        app(AttendanceChangeLog::class)->recordModelChange(
+                            $attendance,
+                            'input',
+                            [],
+                            $attendance->getAttributes()
+                        );
+                    }
                 }
 
                 $terlambatMenit = $status === 'terlambat' ? $lateMinutes : 0;

@@ -49,6 +49,14 @@
             </a>
         </li>
         @endif
+        @if($user && $user->hasRole('Admin'))
+        <li>
+            <a href="{{ route('integrations.erapor.sso') }}" class="menu-item {{ request()->routeIs('integrations.erapor.sso') ? 'active' : '' }}">
+                <i class="material-icons">assessment</i>
+                <span>Login e-Rapor</span>
+            </a>
+        </li>
+        @endif
         @if($user && $user->hasRole('Siswa') && ($cbtSsoEnabled ?? false) && (empty($menuVisibility['siswa'] ?? []) || in_array('integrations_cbt_sso', $menuVisibility['siswa'], true)))
         <li>
             <a href="{{ route('sso.cbt.login') }}" class="menu-item {{ request()->routeIs('sso.cbt.login') ? 'active' : '' }}">

@@ -86,7 +86,7 @@
                     <div class="mb-4">
                         <label class="form-label">Foto Profile Siswa</label>
                         <div class="d-flex align-items-center gap-3 mb-2">
-                            <img src="{{ asset('storage/' . ($siswa->user->foto ?? 'images/default-avatar-male.svg')) }}" alt="Foto Siswa" id="siswaPreviewImage" class="rounded-circle" style="width: 120px; height: 120px; object-fit: cover; border: 1px solid #e2e8f0;">
+                            <img src="{{ $siswa->user?->foto ? asset('storage/' . $siswa->user->foto) : asset('images/default-avatar-' . ($siswa->jenis_kelamin === 'P' ? 'female' : 'male') . '.svg') }}" alt="Foto Siswa" id="siswaPreviewImage" class="rounded-circle" style="width: 120px; height: 120px; object-fit: cover; border: 1px solid #e2e8f0;">
                             <div>
                                 <input type="file" id="siswaFotoInput" name="foto" class="form-control @error('foto') is-invalid @enderror" accept="image/*" capture="environment" onchange="previewSiswaImage(event)">
                                 <div class="mt-2">

@@ -19,6 +19,15 @@ class DashboardController extends Controller
         $isKepalaSekolah = $roleNames->contains('kepala sekolah');
         $isPengawas = $roleNames->contains('pengawas pembina');
 
+        if ($user->hasOnlyTenagaPendidikanRole()) {
+            $tenagaPendidikan = $user->tenagaPendidikan;
+            $tugasTambahan = $tenagaPendidikan
+                ? $tenagaPendidikan->tugasTambahan()->latest()->get()
+                : collect();
+
+            return view('tenaga_pendidikan.dashboard', compact('tenagaPendidikan', 'tugasTambahan'));
+        }
+
         // Data umum untuk dashboard
         $guru = \Illuminate\Support\Facades\Schema::hasTable('guru') ? DB::table('guru')->count() : 0;
         $siswa = \Illuminate\Support\Facades\Schema::hasTable('siswa') ? DB::table('siswa')->count() : 0;

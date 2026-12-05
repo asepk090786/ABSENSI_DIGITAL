@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Models\Sekolah;
+use App\Models\AbsensiGuru;
+use App\Models\AbsensiSiswa;
+use App\Observers\AttendanceChangeObserver;
 use App\Services\SettingsManager;
 
 class AppServiceProvider extends ServiceProvider
@@ -26,8 +29,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Schema::defaultStringLength(191);
+        AbsensiGuru::observe(AttendanceChangeObserver::class);
+        AbsensiSiswa::observe(AttendanceChangeObserver::class);
 
         View::composer('*', function ($view) {
+            if ($view->getName() === 'siswa._status_foto') {
+                return;
+            }
+
             $kelasBinaanBk = collect();
             $sekolah = null;
             $menuVisibility = [

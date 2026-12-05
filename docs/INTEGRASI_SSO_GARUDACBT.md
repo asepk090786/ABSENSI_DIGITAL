@@ -90,6 +90,12 @@ perlu memeriksa dan memetakannya.
    terpisah pada daftar Akademik Guru dan Akademik/Pembelajaran Siswa. Menu
    muncul hanya jika sakelar global dan izin role aktif; endpoint SSO menerapkan
    pemeriksaan yang sama. Login lokal CBT tetap tersedia.
+8. **Buka pratinjau sinkronisasi akun.** Dari Pengaturan → Pengaturan Menu,
+   Admin dapat memilih “Buka Pratinjau Sinkronisasi” pada bagian Integrasi
+   Garuda CBT. Tombol membuka halaman `/sso/master-data/dry-run` di host CBT
+   yang sama dengan `CBT_SSO_START_URL`; pratinjau tidak menerapkan perubahan.
+   Rekonsiliasi dan penerapan tetap dilakukan dari alur admin yang tersedia di
+   CBT setelah hasilnya ditinjau.
 
 ## Tahapan selanjutnya
 
@@ -107,3 +113,31 @@ perlu memeriksa dan memetakannya.
 Tahap sinkronisasi data akademik sengaja dipisahkan. Saat ini SSO tidak mengirim
 password, daftar kelas, tahun ajaran, semester, mata pelajaran, atau data siswa
 ke CBT.
+
+## Feed hasil asesmen sumatif CBT
+
+Feed nilai merupakan integrasi baca-saja terpisah dari SSO dan sinkronisasi data
+akademik. Endpoint CBT `GET /api/assessment_results` hanya menerima koneksi
+HTTPS dengan `X-API-Key`, membatasi data berdasarkan NIP guru, tahun ajaran dan
+semester aktif, serta jenis ujian PTS, PAS, PAT, dan ASAS. Nilai dihitung dengan
+logika penilaian CBT; nilai baru dikirim setelah ujian selesai dan, bila ada soal
+yang memerlukan koreksi, setelah koreksi ditandai selesai.
+
+Konfigurasikan key feed tersendiri pada environment CBT:
+
+```text
+SIMADIS_ASSESSMENT_FEED_API_KEY=<key khusus feed nilai>
+```
+
+Di `.env` SIMADIS, atur `CBT_ASSESSMENT_FEED_URL` ke URL HTTPS endpoint tersebut
+dan `CBT_ASSESSMENT_FEED_API_KEY` ke key yang sama. Jangan gunakan key SSO,
+menuliskan key ke dokumen, atau mengirimkannya melalui URL. Simadis mencocokkan
+guru, kelas, mata pelajaran, dan siswa dengan identitas yang unik, lalu
+menyimpan/memperbarui nilai CBT secara idempoten tanpa menimpa nilai manual.
+Nilai belum final tidak dianggap sebagai nilai baru; nilai yang sedang menunggu
+koreksi dikosongkan sampai hasil koreksi final tersedia.
+
+Sebelum dipakai, deploy kedua sisi, pasang key di environment, jalankan migrasi
+SIMADIS, lalu uji dengan guru dan ujian pada database uji. Implementasi dan tes
+otomatis tersedia, tetapi koneksi ke database CBT aktif dan hasil sinkronisasi
+produksi belum diverifikasi.

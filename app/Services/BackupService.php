@@ -11,10 +11,6 @@ class BackupService
     protected $dir = 'backups';
     protected ?string $resolvedDirectory = null;
 
-    protected const MAX_PART_SIZE = 50 * 1024 * 1024;
-
-    protected const SAFE_PART_SIZE = 45 * 1024 * 1024;
-
     protected function getOsFamily(): string
     {
         if (PHP_OS_FAMILY === 'Windows') {
@@ -115,15 +111,6 @@ class BackupService
         throw new \RuntimeException('Tidak dapat membuat direktori backup. Periksa izin folder aplikasi.');
     }
 
-    protected function writePartSql(string $backupDir, int $partNumber, string $contents): string
-    {
-        $partName = sprintf('SIMADIS_PART_%03d.sql', $partNumber);
-        $partPath = $backupDir . '/' . $partName;
-        file_put_contents($partPath, $contents);
-
-        return $partName;
-    }
-
     protected function sha256File(string $path): string
     {
         if (! is_file($path)) {
@@ -145,31 +132,6 @@ class BackupService
         fclose($handle);
 
         return hash_final($hash);
-    }
-
-    protected function buildManifestForSql(string $backupDir, array $partFiles): array
-    {
-        $manifest = [
-            'backup_id' => basename($backupDir),
-            'application' => 'SIMADIS',
-            'created_at' => gmdate('c'),
-            'backup_type' => 'database',
-            'total_parts' => count($partFiles),
-            'part_size_limit' => self::MAX_PART_SIZE,
-            'safe_part_size_limit' => self::SAFE_PART_SIZE,
-            'parts' => [],
-        ];
-
-        foreach ($partFiles as $fileName) {
-            $partPath = $backupDir . '/' . $fileName;
-            $manifest['parts'][] = [
-                'name' => $fileName,
-                'size' => @filesize($partPath) ?: 0,
-                'checksum' => $this->sha256File($partPath),
-            ];
-        }
-
-        return $manifest;
     }
 
     protected function buildMergedSqlFromBackupDirectory(string $backupDir): string
@@ -212,126 +174,208 @@ class BackupService
         return $merged;
     }
 
+    protected function createMysqlSqlDump(array $dbConfig, string $sqlPath): void
+    {
+        $mysqldump = $this->resolveMysqldumpPath();
+        if ($mysqldump === null) {
+            throw new \RuntimeException('Backup MySQL gagal: executable mysqldump tidak tersedia.');
+        }
+
+        $defaultsFile = $this->createMysqlDefaultsFile($dbConfig);
+        if (! $defaultsFile) {
+            throw new \RuntimeException('Backup MySQL gagal: file konfigurasi kredensial sementara tidak dapat dibuat.');
+        }
+
+        try {
+            $command = $this->buildMysqlDumpCommand($mysqldump, $dbConfig, $sqlPath, $defaultsFile);
+            exec($command, $output, $returnVar);
+        } finally {
+            @unlink($defaultsFile);
+        }
+
+        if ($returnVar !== 0 || ! is_file($sqlPath) || filesize($sqlPath) === 0) {
+            @unlink($sqlPath);
+            throw new \RuntimeException('Backup MySQL gagal: mysqldump tidak menghasilkan file SQL yang valid.');
+        }
+    }
+
+    protected function createSqliteSqlDump(string $sourcePath, string $sqlPath): bool
+    {
+        if (! class_exists(\SQLite3::class) || $sourcePath === '' || ! is_file($sourcePath)) {
+            return false;
+        }
+
+        $database = new \SQLite3($sourcePath, SQLITE3_OPEN_READONLY);
+        $output = fopen($sqlPath, 'wb');
+        if ($output === false) {
+            $database->close();
+
+            return false;
+        }
+
+        try {
+            if (! $this->writeSql($output, "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n")) {
+                return false;
+            }
+
+            $tables = $database->query(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            );
+            if ($tables === false) {
+                return false;
+            }
+
+            while ($table = $tables->fetchArray(SQLITE3_ASSOC)) {
+                if (! is_string($table['sql'] ?? null) || trim($table['sql']) === '') {
+                    continue;
+                }
+
+                if (! $this->writeSql($output, $table['sql'] . ";\n")) {
+                    return false;
+                }
+
+                $tableName = str_replace('"', '""', $table['name']);
+                $rows = $database->query('SELECT * FROM "' . $tableName . '"');
+                if ($rows === false) {
+                    return false;
+                }
+
+                $columnCount = $rows->numColumns();
+                while ($row = $rows->fetchArray(SQLITE3_NUM)) {
+                    $values = [];
+                    for ($index = 0; $index < $columnCount; $index++) {
+                        $values[] = $this->sqliteSqlValue($rows->columnType($index), $row[$index] ?? null);
+                    }
+
+                    if (! $this->writeSql(
+                        $output,
+                        'INSERT INTO "' . $tableName . '" VALUES (' . implode(', ', $values) . ");\n"
+                    )) {
+                        return false;
+                    }
+                }
+            }
+
+            $hasSequence = $database->querySingle(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
+            );
+            if ($hasSequence) {
+                $sequences = $database->query('SELECT name, seq FROM sqlite_sequence');
+                while ($sequence = $sequences->fetchArray(SQLITE3_ASSOC)) {
+                    $name = \SQLite3::escapeString((string) $sequence['name']);
+                    $seq = (int) $sequence['seq'];
+                    if (! $this->writeSql(
+                        $output,
+                        "INSERT INTO sqlite_sequence (name, seq) VALUES ('{$name}', {$seq});\n"
+                    )) {
+                        return false;
+                    }
+                }
+            }
+
+            $objects = $database->query(
+                "SELECT sql FROM sqlite_master
+                 WHERE type IN ('index', 'trigger', 'view') AND sql IS NOT NULL
+                 ORDER BY CASE type WHEN 'index' THEN 1 WHEN 'trigger' THEN 2 ELSE 3 END, name"
+            );
+            if ($objects === false) {
+                return false;
+            }
+
+            while ($object = $objects->fetchArray(SQLITE3_ASSOC)) {
+                if (! $this->writeSql($output, $object['sql'] . ";\n")) {
+                    return false;
+                }
+            }
+
+            return $this->writeSql($output, "COMMIT;\nPRAGMA foreign_keys=ON;\n")
+                && fflush($output)
+                && filesize($sqlPath) > 0;
+        } finally {
+            fclose($output);
+            $database->close();
+        }
+    }
+
+    protected function sqliteSqlValue(int $type, mixed $value): string
+    {
+        if ($type === SQLITE3_NULL || $value === null) {
+            return 'NULL';
+        }
+
+        if ($type === SQLITE3_INTEGER) {
+            return (string) (int) $value;
+        }
+
+        if ($type === SQLITE3_FLOAT) {
+            return sprintf('%.17g', (float) $value);
+        }
+
+        if ($type === SQLITE3_BLOB) {
+            return "X'" . bin2hex((string) $value) . "'";
+        }
+
+        return "'" . \SQLite3::escapeString((string) $value) . "'";
+    }
+
+    protected function writeSql($handle, string $contents): bool
+    {
+        return fwrite($handle, $contents) === strlen($contents);
+    }
+
     public function createBackup($format = 'sql')
     {
         $baseDir = $this->ensureDirectory();
         $connection = config('database.default');
-        $timestamp = date('Ymd_His');
-        $backupId = 'SIMADIS_BACKUP_' . $timestamp;
-        $backupDir = $baseDir . '/' . $backupId;
-
-        if (! $this->createDirectory($backupDir)) {
-            throw new \RuntimeException('Tidak dapat membuat folder backup database.');
-        }
-
+        $backupId = 'SIMADIS_BACKUP_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3));
         $dbConfig = config("database.connections.{$connection}");
+        $sqlPath = $baseDir . '/' . $backupId . '.sql';
+        $driver = $dbConfig['driver'] ?? null;
 
         if (($dbConfig['driver'] ?? null) === 'sqlite') {
-            $sqliteFile = 'SIMADIS_DATABASE.sqlite';
-            $sqlitePath = $backupDir . '/' . $sqliteFile;
             $sourcePath = $this->resolveSqlitePath($dbConfig['database'] ?? '');
-
-            if (! $this->createSqliteBackup($sourcePath, $sqlitePath)) {
-                $this->deleteDirectory($backupDir);
-                throw new \RuntimeException('Tidak dapat membuat backup database SQLite yang valid.');
+            if (! $this->createSqliteSqlDump($sourcePath, $sqlPath)) {
+                @unlink($sqlPath);
+                throw new \RuntimeException('Tidak dapat membuat backup SQL SQLite yang valid.');
             }
-
-            $manifest = [
-                'backup_id' => basename($backupDir),
-                'application' => 'SIMADIS',
-                'created_at' => gmdate('c'),
-                'backup_type' => 'database',
-                'database_driver' => 'sqlite',
-                'sqlite_file' => $sqliteFile,
-                'sqlite_checksum' => $this->sha256File($sqlitePath),
-                'parts' => [[
-                    'name' => $sqliteFile,
-                    'size' => filesize($sqlitePath),
-                    'checksum' => $this->sha256File($sqlitePath),
-                ]],
-            ];
-            file_put_contents($backupDir . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        } elseif (in_array($driver, ['mysql', 'mysqli'], true)) {
+            $this->createMysqlSqlDump($dbConfig, $sqlPath);
         } else {
-            $filename = "backup_{$timestamp}.sql";
-            $fullPath = $baseDir . '/' . $filename;
-            $dumpCommand = null;
-            if (in_array($dbConfig['driver'] ?? '', ['mysql', 'mysqli'])) {
-                $user = escapeshellarg($dbConfig['username'] ?? 'root');
-                $pass = isset($dbConfig['password']) ? '-p' . escapeshellarg($dbConfig['password']) : '';
-                $host = escapeshellarg($dbConfig['host'] ?? '127.0.0.1');
-                $port = isset($dbConfig['port']) ? '--port=' . escapeshellarg($dbConfig['port']) : '';
-                $db = escapeshellarg($dbConfig['database'] ?? '');
-
-                $mysqldump = $this->resolveMysqldumpPath();
-
-                if ($mysqldump === null) {
-                    file_put_contents($fullPath, "-- mysqldump executable not found\n");
-                } else {
-                    $mysqldump = escapeshellarg($mysqldump);
-                    $dumpCommand = $mysqldump . " --single-transaction --quick --routines -h $host $port -u $user $pass $db > " . escapeshellarg($fullPath);
-                }
-            }
-
-            if ($dumpCommand) {
-                @exec($dumpCommand . ' 2>&1', $output, $returnVar);
-                if ($returnVar !== 0) {
-                    $msg = "-- failed to run mysqldump\n";
-                    $msg .= "-- command: " . $dumpCommand . "\n";
-                    $msg .= "-- output: " . implode("\n", array_slice($output, 0, 20)) . "\n";
-                    file_put_contents($fullPath, $msg);
-                }
-            } else {
-                file_put_contents($fullPath, "-- unsupported driver for automated dump\n");
-            }
-
-            $sqlContents = is_file($fullPath) ? file_get_contents($fullPath) : '';
-            @unlink($fullPath);
-
-            $partFiles = [];
-            if ($sqlContents === '') {
-                $partFiles[] = $this->writePartSql($backupDir, 1, "-- empty backup\n");
-            } else {
-                $splitSize = strlen($sqlContents);
-                $parts = [];
-                $offset = 0;
-                $partNumber = 1;
-
-                while ($offset < $splitSize) {
-                    $current = substr($sqlContents, $offset, self::SAFE_PART_SIZE);
-                    if ($current === false || $current === '') {
-                        break;
-                    }
-
-                    $parts[] = $this->writePartSql($backupDir, $partNumber, $current);
-                    $partNumber++;
-                    $offset += self::SAFE_PART_SIZE;
-                }
-
-                $partFiles = $parts;
-            }
-
-            $manifest = $this->buildManifestForSql($backupDir, $partFiles);
-            file_put_contents($backupDir . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            throw new \RuntimeException('Backup otomatis hanya mendukung koneksi MySQL atau SQLite.');
         }
 
         if ($format === 'zip') {
             $zipName = $baseDir . '/' . $backupId . '.zip';
-            $zip = new ZipArchive();
-            if ($zip->open($zipName, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-                $files = glob($backupDir . '/*');
-                foreach ($files ?: [] as $file) {
-                    if (is_file($file)) {
-                        $zip->addFile($file, basename($file));
-                    }
+            try {
+                $zip = new ZipArchive();
+                if ($zip->open($zipName, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                    throw new \RuntimeException('Tidak dapat membuat arsip ZIP backup.');
                 }
-                $zip->close();
-            }
+                $added = $zip->addFile($sqlPath, 'database.sql');
+                $closed = $zip->close();
+                if (! $added || ! $closed) {
+                    throw new \RuntimeException('Tidak dapat menyimpan isi arsip ZIP backup.');
+                }
+                if (! is_file($zipName) || filesize($zipName) === 0) {
+                    throw new \RuntimeException('Arsip ZIP backup tidak terbentuk dengan benar.');
+                }
 
-            $this->deleteDirectory($backupDir);
-            return basename($zipName);
+                @unlink($sqlPath);
+
+                return basename($zipName);
+            } catch (\Throwable $exception) {
+                @unlink($sqlPath);
+                @unlink($zipName);
+                throw $exception;
+            }
         }
 
-        return $backupId;
+        if (! is_file($sqlPath) || filesize($sqlPath) === 0) {
+            @unlink($sqlPath);
+            throw new \RuntimeException('File backup SQL tidak terbentuk dengan benar.');
+        }
+
+        return basename($sqlPath);
     }
 
     public function listBackups()
@@ -388,11 +432,32 @@ class BackupService
             $manifestPath = $path . '/manifest.json';
             if (file_exists($manifestPath)) {
                 $manifest = json_decode(file_get_contents($manifestPath), true);
+                if (is_array($manifest) && ($manifest['database_driver'] ?? null) === 'sqlite') {
+                    $sqliteFile = $manifest['sqlite_file'] ?? null;
+                    $sqlitePath = is_string($sqliteFile) && basename($sqliteFile) === $sqliteFile
+                        ? $path . '/' . $sqliteFile
+                        : null;
+                    if (
+                        $sqlitePath
+                        && is_file($sqlitePath)
+                        && ($manifest['sqlite_checksum'] ?? null) === $this->sha256File($sqlitePath)
+                    ) {
+                        $sqlPath = $path . '/SIMADIS_DATABASE.sql';
+                        return $this->createSqliteSqlDump($sqlitePath, $sqlPath) ? $sqlPath : null;
+                    }
+                }
+
                 if (is_array($manifest['parts'] ?? null)) {
-                    foreach ($manifest['parts'] as $partMeta) {
-                        $partPath = $path . '/' . ($partMeta['name'] ?? '');
-                        if (file_exists($partPath)) {
-                            return $partPath;
+                    try {
+                        $sql = $this->buildMergedSqlFromBackupDirectory($path);
+                    } catch (\RuntimeException) {
+                        return null;
+                    }
+
+                    if ($sql !== '') {
+                        $mergedPath = $path . '/SIMADIS_DATABASE.sql';
+                        if (file_put_contents($mergedPath, $sql) === strlen($sql)) {
+                            return $mergedPath;
                         }
                     }
                 }
@@ -401,8 +466,22 @@ class BackupService
             $parts = glob($path . '/SIMADIS_PART_*.sql') ?: [];
             if (! empty($parts)) {
                 sort($parts, SORT_NATURAL);
-                return $parts[0];
+                $mergedSql = '';
+                foreach ($parts as $part) {
+                    $contents = file_get_contents($part);
+                    if (! is_string($contents)) {
+                        return null;
+                    }
+                    $mergedSql .= $contents;
+                }
+
+                $mergedPath = $path . '/SIMADIS_DATABASE.sql';
+                return file_put_contents($mergedPath, $mergedSql) === strlen($mergedSql)
+                    ? $mergedPath
+                    : null;
             }
+
+            return null;
         }
 
         return file_exists($path) ? $path : null;
@@ -450,42 +529,42 @@ class BackupService
 
             $zip = new ZipArchive();
             if ($zip->open($filePath) !== true) {
+                $this->deleteDirectory($extractDir);
                 return false;
             }
 
-            $zip->extractTo($extractDir);
-            $zip->close();
+            try {
+                if (! $zip->extractTo($extractDir)) {
+                    return false;
+                }
 
-            $manifestPath = $extractDir . '/manifest.json';
-            if (is_file($manifestPath)) {
-                $result = $this->restoreBackupDirectory($extractDir);
+                $manifestPath = $extractDir . '/manifest.json';
+                if (is_file($manifestPath)) {
+                    return $this->restoreBackupDirectory($extractDir);
+                }
+
+                $sqlFiles = glob($extractDir . '/*.sql');
+                if (! empty($sqlFiles)) {
+                    usort($sqlFiles, fn ($a, $b) => filemtime($b) <=> filemtime($a));
+                    return $this->hasSqliteHeader($sqlFiles[0])
+                        ? $this->importSqliteFile($sqlFiles[0])
+                        : $this->importSqlFile($sqlFiles[0]);
+                }
+
+                $sqliteFiles = array_merge(
+                    glob($extractDir . '/*.sqlite') ?: [],
+                    glob($extractDir . '/*.db') ?: []
+                );
+                if (! empty($sqliteFiles)) {
+                    usort($sqliteFiles, fn ($a, $b) => filemtime($b) <=> filemtime($a));
+                    return $this->importSqliteFile($sqliteFiles[0]);
+                }
+
+                return false;
+            } finally {
+                $zip->close();
                 $this->deleteDirectory($extractDir);
-                return $result;
             }
-
-            $sqlFiles = glob($extractDir . '/*.sql');
-            if (! empty($sqlFiles)) {
-                usort($sqlFiles, fn ($a, $b) => filemtime($b) <=> filemtime($a));
-                $result = $this->hasSqliteHeader($sqlFiles[0])
-                    ? $this->importSqliteFile($sqlFiles[0])
-                    : $this->importSqlFile($sqlFiles[0]);
-                $this->deleteDirectory($extractDir);
-                return $result;
-            }
-
-            $sqliteFiles = array_merge(
-                glob($extractDir . '/*.sqlite') ?: [],
-                glob($extractDir . '/*.db') ?: []
-            );
-            if (! empty($sqliteFiles)) {
-                usort($sqliteFiles, fn ($a, $b) => filemtime($b) <=> filemtime($a));
-                $result = $this->importSqliteFile($sqliteFiles[0]);
-                $this->deleteDirectory($extractDir);
-                return $result;
-            }
-
-            $this->deleteDirectory($extractDir);
-            return false;
         }
 
         return $this->importSqlFile($filePath);
@@ -612,6 +691,55 @@ class BackupService
             return false;
         }
 
+        return $this->replaceSqliteDatabase($stagingPath, $targetPath, $connection);
+    }
+
+    protected function importSqliteSqlFile(string $sqlPath): bool
+    {
+        if (! is_file($sqlPath) || ! class_exists(\SQLite3::class)) {
+            return false;
+        }
+
+        $connection = config('database.default');
+        $dbConfig = config("database.connections.{$connection}");
+        if (($dbConfig['driver'] ?? null) !== 'sqlite') {
+            return false;
+        }
+
+        $databasePath = $dbConfig['database'] ?? '';
+        if ($databasePath === '' || $databasePath === ':memory:' || str_starts_with($databasePath, 'file:')) {
+            return false;
+        }
+
+        $targetPath = $this->resolveSqlitePath($databasePath);
+        $targetDirectory = dirname($targetPath);
+        if (! is_dir($targetDirectory) || ! is_writable($targetDirectory) || is_link($targetPath)) {
+            return false;
+        }
+
+        $stagingPath = $targetPath . '.restore-' . uniqid('', true);
+        $database = new \SQLite3($stagingPath);
+        $valid = false;
+        try {
+            $sql = file_get_contents($sqlPath);
+            $valid = is_string($sql)
+                && $sql !== ''
+                && $database->exec($sql)
+                && $this->isValidSqliteDatabase($database);
+        } finally {
+            $database->close();
+        }
+
+        if (! $valid || ! $this->isValidSqliteFile($stagingPath)) {
+            @unlink($stagingPath);
+            return false;
+        }
+
+        return $this->replaceSqliteDatabase($stagingPath, $targetPath, $connection);
+    }
+
+    protected function replaceSqliteDatabase(string $stagingPath, string $targetPath, string $connection): bool
+    {
         DB::purge($connection);
         @unlink($targetPath . '-wal');
         @unlink($targetPath . '-shm');
@@ -668,6 +796,10 @@ class BackupService
 
         $connection = config('database.default');
         $dbConfig = config("database.connections.{$connection}");
+        if (($dbConfig['driver'] ?? null) === 'sqlite') {
+            return $this->importSqliteSqlFile($sqlPath);
+        }
+
         $mysql = $this->resolveMysqlClientPath();
 
         if (! $mysql) {
@@ -701,6 +833,9 @@ class BackupService
             'host' => $dbConfig['host'] ?? '127.0.0.1',
             'user' => $dbConfig['username'] ?? 'root',
         ];
+        if (! empty($dbConfig['unix_socket'])) {
+            $options['socket'] = $dbConfig['unix_socket'];
+        }
         if (isset($dbConfig['port'])) {
             $options['port'] = (string) $dbConfig['port'];
         }
@@ -734,6 +869,22 @@ class BackupService
             escapeshellarg('--defaults-extra-file=' . $defaultsFile),
             escapeshellarg($dbConfig['database'] ?? ''),
             '<',
+            escapeshellarg($sqlPath),
+        ]);
+    }
+
+    protected function buildMysqlDumpCommand(string $mysqldump, array $dbConfig, string $sqlPath, string $defaultsFile): string
+    {
+        return implode(' ', [
+            escapeshellarg($mysqldump),
+            escapeshellarg('--defaults-extra-file=' . $defaultsFile),
+            '--single-transaction',
+            '--quick',
+            '--routines',
+            '--events',
+            escapeshellarg($dbConfig['database'] ?? ''),
+            '2>&1',
+            '>',
             escapeshellarg($sqlPath),
         ]);
     }

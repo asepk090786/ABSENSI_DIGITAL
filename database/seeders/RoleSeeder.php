@@ -23,6 +23,7 @@ class RoleSeeder extends Seeder
             'Siswa',
             'Petugas Keamanan',
             'Tenaga Pendidikan',
+            'Kepala Tata Usaha',
         ];
 
         foreach ($roles as $r) {

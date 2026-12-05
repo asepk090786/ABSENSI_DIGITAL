@@ -12,8 +12,12 @@ class AbsensiGuruLog extends Model
         'absensi_guru_id',
         'user_id',
         'actor_name',
+        'actor_role',
         'old_status',
         'new_status',
+        'old_keterangan',
+        'new_keterangan',
+        'ip_address',
     ];
 
     public function absensiGuru()

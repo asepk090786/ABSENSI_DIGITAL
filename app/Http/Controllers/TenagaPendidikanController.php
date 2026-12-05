@@ -11,10 +11,52 @@ use App\Imports\TenagaPendidikanImport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 
 class TenagaPendidikanController extends Controller
 {
+    public function myData()
+    {
+        $tenagaPendidikan = auth()->user()->tenagaPendidikan;
+        abort_unless($tenagaPendidikan, 404);
+
+        return view('tenaga_pendidikan.my_data', compact('tenagaPendidikan'));
+    }
+
+    public function updateMyData(Request $request)
+    {
+        $tenagaPendidikan = $request->user()->tenagaPendidikan;
+        abort_unless($tenagaPendidikan, 404);
+
+        $validated = $request->validate([
+            'nama' => 'required|string|max:255',
+            'nip' => ['nullable', 'string', 'max:50', Rule::unique('tenaga_pendidikan', 'nip')->ignore($tenagaPendidikan->id)],
+            'jabatan' => 'nullable|string|max:255',
+            'telepon' => 'nullable|string|max:20',
+            'alamat' => 'nullable|string',
+            'tanggal_lahir' => 'nullable|date',
+            'jenis_kelamin' => 'required|in:L,P',
+            'email' => [
+                'nullable',
+                'email',
+                'max:255',
+                Rule::unique('tenaga_pendidikan', 'email')->ignore($tenagaPendidikan->id),
+                Rule::unique('users', 'email')->ignore($request->user()->id),
+            ],
+        ]);
+
+        $tenagaPendidikan->update($validated);
+        $request->user()->update([
+            'name' => $validated['nama'],
+            'email' => $validated['email'] ?? null,
+            'jenis_kelamin' => $validated['jenis_kelamin'],
+        ]);
+
+        return redirect()->route('tenaga_pendidikan.my_data')
+            ->with('success', 'Data Anda berhasil diperbarui.');
+    }
+
     public function index()
     {
         $items = TenagaPendidikan::with('user')->orderBy('nama')->paginate(20);
@@ -23,7 +65,12 @@ class TenagaPendidikanController extends Controller
 
     public function create()
     {
-        return view('tenaga_pendidikan.create');
+        $roles = Role::whereIn('role_name', ['Tenaga Pendidikan', 'Kepala Tata Usaha'])
+            ->orderBy('role_name')
+            ->get();
+        $defaultRoleId = $roles->firstWhere('role_name', 'Tenaga Pendidikan')?->id;
+
+        return view('tenaga_pendidikan.create', compact('roles', 'defaultRoleId'));
     }
 
     public function store(Request $request)
@@ -38,6 +85,10 @@ class TenagaPendidikanController extends Controller
             'jenis_kelamin' => 'required|in:L,P',
             'email' => 'required|email|max:255|unique:tenaga_pendidikan,email',
             'username' => 'required|string|max:255|unique:users,username',
+            'role_id' => [
+                'nullable',
+                Rule::exists('roles', 'id')->where(fn ($query) => $query->whereIn('role_name', ['Tenaga Pendidikan', 'Kepala Tata Usaha'])),
+            ],
             'password' => 'required|string|min:6|confirmed',
             'foto' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
         ]);
@@ -51,7 +102,7 @@ class TenagaPendidikanController extends Controller
         // Buat data tenaga pendidikan
         $tenagaPendidikan = TenagaPendidikan::create([
             'nama' => $validated['nama'],
-            'nip' => $validated['nip'],
+            'nip' => $validated['nip'] ?? null,
             'jabatan' => $validated['jabatan'] ?? null,
             'telepon' => $validated['telepon'] ?? null,
             'alamat' => $validated['alamat'] ?? null,
@@ -62,7 +113,9 @@ class TenagaPendidikanController extends Controller
         ]);
 
         // Buat akun user untuk tenaga pendidikan
-        $role = Role::where('role_name', 'Tenaga Pendidikan')->first();
+        $role = isset($validated['role_id'])
+            ? Role::find($validated['role_id'])
+            : Role::where('role_name', 'Tenaga Pendidikan')->first();
         if (!$role) {
             // Jika role belum ada, hapus data yang baru dibuat dan return error
             if ($fotoPath) {
