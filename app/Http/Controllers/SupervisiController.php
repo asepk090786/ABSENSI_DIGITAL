@@ -35,10 +35,137 @@ class SupervisiController extends Controller
 
     protected function getActiveTahunSemester(): array
     {
+        $tahunAjaran = TahunAjaran::where('is_active', true)->first();
+        $semester = $tahunAjaran
+            ? Semester::where('tahun_ajaran_id', $tahunAjaran->id)->where('is_active', true)->first()
+            : null;
+
+        return [$tahunAjaran, $semester];
+    }
+
+    protected function getSelectedTahunSemester(): array
+    {
+        [$tahunAjaranAktif, $semesterAktif] = $this->getActiveTahunSemester();
+        $user = auth()->user();
+
+        if ($user?->hasRole('Admin') && session()->has('supervisi_selected_semester_id')) {
+            $semester = Semester::with('tahunAjaran')->find(session('supervisi_selected_semester_id'));
+
+            if ($semester?->tahunAjaran) {
+                return [$semester->tahunAjaran, $semester];
+            }
+
+            session()->forget('supervisi_selected_semester_id');
+        }
+
+        return [$tahunAjaranAktif, $semesterAktif];
+    }
+
+    protected function semesterOptions()
+    {
+        return Semester::with('tahunAjaran')
+            ->orderByDesc('tahun_ajaran_id')
+            ->orderBy('id')
+            ->get();
+    }
+
+    protected function supervisiQueryForSelectedSemester(): \Illuminate\Database\Eloquent\Builder
+    {
+        [$tahunAjaran, $semester] = $this->getSelectedTahunSemester();
+
+        $query = Supervisi::with(['guru.user', 'mataPelajaran', 'kelas']);
+
+        if (! $tahunAjaran || ! $semester) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query
+            ->where('tahun_ajaran_id', $tahunAjaran->id)
+            ->where('semester_id', $semester->id);
+    }
+
+    protected function ensureSupervisiInSelectedSemester(Supervisi $supervisi): void
+    {
+        [$tahunAjaran, $semester] = $this->getSelectedTahunSemester();
+
+        abort_unless(
+            $tahunAjaran
+                && $semester
+                && (int) $supervisi->tahun_ajaran_id === (int) $tahunAjaran->id
+                && (int) $supervisi->semester_id === (int) $semester->id,
+            404
+        );
+    }
+
+    protected function ensureSupervisiWritable(Supervisi $supervisi): void
+    {
+        $this->ensureSupervisiInSelectedSemester($supervisi);
+        [$tahunAjaranAktif, $semesterAktif] = $this->getActiveTahunSemester();
+
+        abort_unless(
+            $tahunAjaranAktif
+                && $semesterAktif
+                && (int) $supervisi->tahun_ajaran_id === (int) $tahunAjaranAktif->id
+                && (int) $supervisi->semester_id === (int) $semesterAktif->id,
+            403,
+            'Data semester sebelumnya hanya dapat dilihat.'
+        );
+    }
+
+    protected function canWriteSelectedSemester(): bool
+    {
+        [$activeYear, $activeSemester] = $this->getActiveTahunSemester();
+        [$selectedYear, $selectedSemester] = $this->getSelectedTahunSemester();
+
+        return $activeYear
+            && $activeSemester
+            && $selectedYear
+            && $selectedSemester
+            && (int) $activeYear->id === (int) $selectedYear->id
+            && (int) $activeSemester->id === (int) $selectedSemester->id;
+    }
+
+    protected function dashboardData(): array
+    {
+        $query = $this->supervisiQueryForSelectedSemester();
+        $items = (clone $query)->orderByDesc('tanggal')->orderBy('jam_ke')->limit(20)->get();
+        [$selectedYear, $selectedSemester] = $this->getSelectedTahunSemester();
+        $unmappedQuery = Supervisi::with(['guru.user', 'mataPelajaran', 'kelas'])
+            ->where(function ($query) {
+                $query->whereNull('tahun_ajaran_id')
+                    ->orWhereNull('semester_id');
+            })
+            ->orderByDesc('tanggal');
+
         return [
-            TahunAjaran::where('is_active', true)->first(),
-            Semester::where('is_active', true)->first(),
+            'items' => $items,
+            'total' => (clone $query)->count(),
+            'terjadwal' => (clone $query)->where('status', 'Terjadwal')->count(),
+            'berlangsung' => (clone $query)->where('status', 'Berlangsung')->count(),
+            'selesai' => (clone $query)->where('status', 'Selesai')->count(),
+            'butuhTindakLanjut' => (clone $query)->whereIn('status', ['Selesai', 'Berlangsung'])->count(),
+            'selectedSemester' => $selectedSemester,
+            'semesterOptions' => $this->semesterOptions(),
+            'canWrite' => $this->canWriteSelectedSemester(),
+            'unmappedCount' => (clone $unmappedQuery)->count(),
+            'unmappedSupervisi' => auth()->user()?->hasRole('Admin')
+                ? (clone $unmappedQuery)->limit(20)->get()
+                : collect(),
         ];
+    }
+
+    protected function ensureActionPlanInSelectedSemester(ActionPlan $actionPlan, bool $writable = false): Supervisi
+    {
+        $supervisi = $actionPlan->postConference?->supervisi;
+        abort_unless($supervisi, 404);
+
+        if ($writable) {
+            $this->ensureSupervisiWritable($supervisi);
+        } else {
+            $this->ensureSupervisiInSelectedSemester($supervisi);
+        }
+
+        return $supervisi;
     }
 
     protected function mapEnglishDayToIndo(string $englishDay): string
@@ -60,14 +187,14 @@ class SupervisiController extends Controller
         [$tahunAjaranAktif, $semesterAktif] = $this->getActiveTahunSemester();
 
         $query = JadwalKbm::query();
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
+
+        if (! $tahunAjaranAktif || ! $semesterAktif) {
+            return $query->whereRaw('1 = 0');
         }
 
-        return $query;
+        return $query
+            ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+            ->where('semester_id', $semesterAktif->id);
     }
 
     public function index()
@@ -76,18 +203,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
-        $items = Supervisi::with(['guru.user', 'mataPelajaran', 'kelas'])
-            ->orderByDesc('tanggal')
-            ->orderBy('jam_ke')
-            ->get();
-
-        $total = $items->count();
-        $terjadwal = $items->where('status', 'Terjadwal')->count();
-        $berlangsung = $items->where('status', 'Berlangsung')->count();
-        $selesai = $items->where('status', 'Selesai')->count();
-        $butuhTindakLanjut = $items->filter(fn ($item) => in_array($item->status, ['Selesai', 'Berlangsung'], true))->count();
-
-        return view('akademik.supervisi.dashboard', compact('items', 'total', 'terjadwal', 'berlangsung', 'selesai', 'butuhTindakLanjut'));
+        return view('akademik.supervisi.dashboard', $this->dashboardData());
     }
 
     public function create()
@@ -96,6 +212,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureActiveSemesterSelected();
         $guruList = Guru::orderBy('nama')->get();
 
         return view('akademik.supervisi.create', compact('guruList'));
@@ -114,7 +231,16 @@ class SupervisiController extends Controller
             'keterangan' => 'nullable|string|max:255',
         ]);
 
-        $jadwal = JadwalKbm::with(['mataPelajaran', 'kelas'])->findOrFail($validated['jadwal_kbm_id']);
+        $this->ensureActiveSemesterSelected();
+        $jadwal = $this->getActiveJadwalQuery()
+            ->with(['mataPelajaran', 'kelas'])
+            ->find($validated['jadwal_kbm_id']);
+
+        if (! $jadwal) {
+            return back()->withInput()->withErrors([
+                'jadwal_kbm_id' => 'Jadwal KBM harus berasal dari semester aktif.',
+            ]);
+        }
 
         if ($jadwal->guru_id != $validated['guru_id']) {
             return back()->withInput()->withErrors(['jadwal_kbm_id' => 'Jadwal KBM yang dipilih tidak cocok dengan guru.']);
@@ -130,6 +256,8 @@ class SupervisiController extends Controller
             'mata_pelajaran_id' => $jadwal->mata_pelajaran_id,
             'kelas_id' => $jadwal->kelas_id,
             'jadwal_kbm_id' => $jadwal->id,
+            'tahun_ajaran_id' => $jadwal->tahun_ajaran_id,
+            'semester_id' => $jadwal->semester_id,
             'tanggal' => $validated['tanggal'],
             'jam_ke' => $jadwal->jam_ke,
             'keterangan' => $validated['keterangan'] ?? null,
@@ -144,6 +272,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiInSelectedSemester($supervisi);
         $supervisi->load(['guru.user', 'mataPelajaran', 'kelas', 'jadwalKbm.jamBelajar']);
 
         return view('akademik.supervisi.show', compact('supervisi'));
@@ -155,21 +284,14 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $guruList = Guru::orderBy('nama')->get();
         $supervisi->load(['jadwalKbm.jamBelajar']);
 
-        $scheduleOptions = JadwalKbm::with(['kelas', 'mataPelajaran', 'jamBelajar'])
+        $scheduleOptions = $this->getActiveJadwalQuery()
+            ->with(['kelas', 'mataPelajaran', 'jamBelajar'])
             ->where('guru_id', $supervisi->guru_id)
             ->where('hari', $supervisi->jadwalKbm?->hari ?? '')
-            ->where(function ($query) {
-                [$tahunAjaranAktif, $semesterAktif] = $this->getActiveTahunSemester();
-                if ($tahunAjaranAktif) {
-                    $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-                }
-                if ($semesterAktif) {
-                    $query->where('semester_id', $semesterAktif->id);
-                }
-            })
             ->orderBy('jam_ke')
             ->get();
 
@@ -182,6 +304,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $validated = $request->validate([
             'guru_id' => 'required|exists:guru,id',
             'tanggal' => 'required|date',
@@ -189,7 +312,15 @@ class SupervisiController extends Controller
             'keterangan' => 'nullable|string|max:255',
         ]);
 
-        $jadwal = JadwalKbm::with(['mataPelajaran', 'kelas'])->findOrFail($validated['jadwal_kbm_id']);
+        $jadwal = $this->getActiveJadwalQuery()
+            ->with(['mataPelajaran', 'kelas'])
+            ->find($validated['jadwal_kbm_id']);
+
+        if (! $jadwal) {
+            return back()->withInput()->withErrors([
+                'jadwal_kbm_id' => 'Jadwal KBM harus berasal dari semester aktif.',
+            ]);
+        }
 
         if ($jadwal->guru_id != $validated['guru_id']) {
             return back()->withInput()->withErrors(['jadwal_kbm_id' => 'Jadwal KBM yang dipilih tidak cocok dengan guru.']);
@@ -205,6 +336,8 @@ class SupervisiController extends Controller
             'mata_pelajaran_id' => $jadwal->mata_pelajaran_id,
             'kelas_id' => $jadwal->kelas_id,
             'jadwal_kbm_id' => $jadwal->id,
+            'tahun_ajaran_id' => $jadwal->tahun_ajaran_id,
+            'semester_id' => $jadwal->semester_id,
             'tanggal' => $validated['tanggal'],
             'jam_ke' => $jadwal->jam_ke,
             'keterangan' => $validated['keterangan'] ?? null,
@@ -219,6 +352,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $supervisi->delete();
 
         return redirect()->route('akademik.supervisi')->with('success', 'Jadwal supervisi berhasil dihapus.');
@@ -230,23 +364,12 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
-        $items = Supervisi::with(['guru.user', 'mataPelajaran', 'kelas'])
-            ->orderByDesc('tanggal')
-            ->orderBy('jam_ke')
-            ->get();
-
-        $total = $items->count();
-        $terjadwal = $items->where('status', 'Terjadwal')->count();
-        $berlangsung = $items->where('status', 'Berlangsung')->count();
-        $selesai = $items->where('status', 'Selesai')->count();
-        $butuhTindakLanjut = $items->filter(fn ($item) => in_array($item->status, ['Selesai', 'Berlangsung'], true))->count();
-
-        return view('akademik.supervisi.dashboard', compact('items', 'total', 'terjadwal', 'berlangsung', 'selesai', 'butuhTindakLanjut'));
+        return view('akademik.supervisi.dashboard', $this->dashboardData());
     }
 
     protected function supervisiQueryFilteredByStatus(array $statuses = []): \Illuminate\Database\Eloquent\Builder
     {
-        $query = Supervisi::with(['guru.user', 'mataPelajaran', 'kelas']);
+        $query = $this->supervisiQueryForSelectedSemester();
 
         if (! empty($statuses) && Schema::hasColumn('supervisi', 'status')) {
             $query->whereIn('status', $statuses);
@@ -315,17 +438,85 @@ class SupervisiController extends Controller
         return view('akademik.supervisi.monitoring', compact('items'));
     }
 
-    public function laporan()
+    public function selectSemester(Request $request)
+    {
+        abort_unless($request->user()?->hasRole('Admin'), 403);
+
+        $validated = $request->validate([
+            'semester_id' => 'nullable|integer|exists:semester,id',
+        ]);
+
+        if (empty($validated['semester_id'])) {
+            $request->session()->forget('supervisi_selected_semester_id');
+        } else {
+            $request->session()->put('supervisi_selected_semester_id', (int) $validated['semester_id']);
+        }
+
+        return back()->with('success', 'Konteks semester Supervisi diperbarui.');
+    }
+
+    protected function ensureActiveSemesterSelected(): void
+    {
+        [$tahunAjaranAktif, $semesterAktif] = $this->getActiveTahunSemester();
+        [$tahunAjaranTerpilih, $semesterTerpilih] = $this->getSelectedTahunSemester();
+
+        abort_unless(
+            $tahunAjaranAktif
+                && $semesterAktif
+                && $tahunAjaranTerpilih
+                && $semesterTerpilih
+                && (int) $tahunAjaranAktif->id === (int) $tahunAjaranTerpilih->id
+                && (int) $semesterAktif->id === (int) $semesterTerpilih->id,
+            403,
+            'Pembuatan atau perubahan hanya diizinkan pada semester aktif.'
+        );
+    }
+
+    protected function reportQuery(Request $request): \Illuminate\Database\Eloquent\Builder
+    {
+        return $this->supervisiQueryForSelectedSemester()
+            ->with('postConference.actionPlans')
+            ->when($request->filled('dari_tanggal'), fn ($query) => $query->whereDate('tanggal', '>=', $request->get('dari_tanggal')))
+            ->when($request->filled('sampai_tanggal'), fn ($query) => $query->whereDate('tanggal', '<=', $request->get('sampai_tanggal')))
+            ->when($request->get('guru'), fn ($query, $guru) => $query->whereHas(
+                'guru.user',
+                fn ($subquery) => $subquery->where('name', 'like', '%'.$guru.'%')
+            ))
+            ->when($request->get('status'), fn ($query, $status) => $query->where('status', $status));
+    }
+
+    public function laporan(Request $request)
     {
         if ($redirect = $this->authorizeAccess()) {
             return $redirect;
         }
 
-        $items = Supervisi::with(['guru.user', 'mataPelajaran', 'kelas'])
+        $items = $this->reportQuery($request)
             ->orderByDesc('tanggal')
             ->get();
 
-        return view('akademik.supervisi.laporan', compact('items'));
+        $total = $items->count();
+        $selesai = $items->where('status', 'Selesai')->count();
+        $berlangsung = $items->where('status', 'Berlangsung')->count();
+        $terjadwal = $items->where('status', 'Terjadwal')->count();
+        $withPostConf = $items->filter(fn ($item) => $item->postConference)->count();
+        $withActionPlan = $items->filter(fn ($item) => $item->postConference?->actionPlans->isNotEmpty())->count();
+        $selectedSemester = $this->getSelectedTahunSemester()[1];
+        $semesterOptions = $this->semesterOptions();
+        $canWrite = $this->canWriteSelectedSemester();
+
+        return view('akademik.supervisi.laporan', compact(
+            'items',
+            'total',
+            'selesai',
+            'berlangsung',
+            'terjadwal',
+            'withPostConf',
+            'withActionPlan',
+            'selectedSemester',
+            'semesterOptions',
+            'canWrite'
+        ));
     }
 
     public function instrumenIndex()
@@ -575,6 +766,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $supervisi->load(['guru.user', 'mataPelajaran', 'kelas', 'supervisor']);
         $fokusOptions = ['Strategi pembelajaran aktif', 'Asesmen formatif', 'Interaksi guru-murid', 'Pengelolaan kelas', 'Pembelajaran kolaboratif', 'Penggunaan media/teknologi'];
 
@@ -587,6 +779,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $validated = $request->validate([
             'tujuan' => 'required|string|max:500',
             'fokus' => 'required|string',
@@ -606,6 +799,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $supervisi->load(['guru.user', 'mataPelajaran', 'kelas', 'observationItems.indicator', 'evidences']);
         $instruments = SupervisionInstrument::where('is_active', true)->with('indicators')->get();
 
@@ -618,6 +812,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $validated = $request->validate([
             'catatan_objektif' => 'required|string',
             'observation_items' => 'nullable|array',
@@ -676,6 +871,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $supervisi->load(['guru.user', 'postConference']);
         $postConference = $supervisi->postConference ?? new \App\Models\PostConference();
 
@@ -688,6 +884,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $validated = $request->validate([
             'refleksi_guru' => 'required|string',
             'refleksi_supervisor' => 'required|string',
@@ -735,6 +932,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $supervisi->load(['guru.user', 'postConference.actionPlans']);
         $postConference = $supervisi->postConference;
         $actionPlans = $postConference?->actionPlans ?? collect([]);
@@ -749,6 +947,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiWritable($supervisi);
         $postConference = $supervisi->postConference;
         if (!$postConference) {
             return back()->with('error', 'Post-conference harus dibuat terlebih dahulu.');
@@ -782,8 +981,8 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $supervisi = $this->ensureActionPlanInSelectedSemester($actionPlan, true);
         $guruList = Guru::orderBy('nama')->get();
-        $supervisi = $actionPlan->postConference->supervisi;
 
         return view('akademik.supervisi.action_plan_edit', compact('actionPlan', 'supervisi', 'guruList'));
     }
@@ -794,6 +993,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureActionPlanInSelectedSemester($actionPlan, true);
         $validated = $request->validate([
             'tujuan' => 'required|string',
             'aktivitas' => 'required|string',
@@ -815,6 +1015,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureActionPlanInSelectedSemester($actionPlan, true);
         $validated = $request->validate([
             'tanggal_monitoring' => 'required|date',
             'progress_persen' => 'required|integer|min:0|max:100',
@@ -851,6 +1052,7 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
+        $this->ensureSupervisiInSelectedSemester($supervisi);
         $supervisi->load(['guru.user', 'mataPelajaran', 'kelas', 'supervisor', 'observationItems.indicator', 'postConference.feedback', 'postConference.actionPlans.monitorings', 'postConference.actionPlans.penanggungJawab']);
 
         $pdf = Pdf::loadView('akademik.supervisi.laporan_pdf', compact('supervisi'));
@@ -865,16 +1067,10 @@ class SupervisiController extends Controller
             return $redirect;
         }
 
-        $dari = $request->get('dari_tanggal', now()->startOfYear());
-        $sampai = $request->get('sampai_tanggal', now());
         $guru = $request->get('guru');
         $status = $request->get('status');
 
-        $supervisions = Supervisi::with('guru.user', 'mataPelajaran', 'kelas', 'postConference.actionPlans')
-            ->whereDate('tanggal', '>=', $dari)
-            ->whereDate('tanggal', '<=', $sampai)
-            ->when($guru, fn($q) => $q->whereHas('guru.user', fn($sq) => $sq->where('name', 'like', '%'.$guru.'%')))
-            ->when($status, fn($q) => $q->where('status', $status))
+        $supervisions = $this->reportQuery($request)
             ->orderBy('tanggal', 'desc')
             ->get();
 
