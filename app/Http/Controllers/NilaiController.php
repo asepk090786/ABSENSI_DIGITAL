@@ -82,8 +82,20 @@ class NilaiController extends Controller
         $isGuruBk = $user && $user->hasRole('Guru BK');
         $binaanKelasIds = collect();
 
-        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        [$tahunAjaranAktif, $semesterAktif] = $this->selectedNilaiSemesterContext();
+        [$tahunAktif, $semesterAktifDefault] = $this->activeNilaiSemesterContext();
+        $semesterOptions = Semester::with('tahunAjaran')
+            ->whereHas('tahunAjaran')
+            ->orderByDesc('tahun_ajaran_id')
+            ->orderBy('id')
+            ->get();
+        $canWriteSemester = $tahunAktif
+            && $semesterAktifDefault
+            && $tahunAjaranAktif
+            && $semesterAktif
+            && (int) $tahunAktif->id === (int) $tahunAjaranAktif->id
+            && (int) $semesterAktifDefault->id === (int) $semesterAktif->id;
+        $isEditMode = request()->boolean('edit') && $canWriteSemester;
 
         if ($guru && !$isAdminOrKepala && !$isGuruBk) {
             $jadwalQuery = JadwalKbm::with(['kelas', 'mataPelajaran'])
@@ -91,11 +103,11 @@ class NilaiController extends Controller
                 ->whereNotNull('mata_pelajaran_id')
                 ->whereNotNull('kelas_id');
 
-            if ($tahunAjaranAktif) {
+            if ($tahunAjaranAktif && $semesterAktif) {
                 $jadwalQuery->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-            }
-            if ($semesterAktif) {
                 $jadwalQuery->where('semester_id', $semesterAktif->id);
+            } else {
+                $jadwalQuery->whereRaw('1 = 0');
             }
 
             $jadwalGuru = $jadwalQuery->get();
@@ -187,14 +199,14 @@ class NilaiController extends Controller
                 ->join('kelas as k', 'nh.kelas_id', '=', 'k.id')
                 ->join('mata_pelajaran as mp', 'nh.mapel_id', '=', 'mp.id')
                 ->whereIn('nh.kelas_id', $binaanKelasIds)
-                ->when($tahunAjaranAktif, function ($query) use ($tahunAjaranAktif) {
-                    $query->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id);
-                })
-                ->when($semesterAktif, function ($query) use ($semesterAktif) {
-                    $query->where('nh.semester_id', $semesterAktif->id);
-                })
                 ->select('nh.kelas_id', 'nh.mapel_id', 'k.nama_kelas', 'mp.nama_mapel')
                 ->distinct();
+            if ($tahunAjaranAktif && $semesterAktif) {
+                $nilaiMenuQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id)
+                    ->where('nh.semester_id', $semesterAktif->id);
+            } else {
+                $nilaiMenuQuery->whereRaw('1 = 0');
+            }
 
             $nilaiMenuRows = $nilaiMenuQuery->get();
 
@@ -226,11 +238,11 @@ class NilaiController extends Controller
                 ->whereNotNull('mata_pelajaran_id')
                 ->whereNotNull('kelas_id');
 
-            if ($tahunAjaranAktif) {
+            if ($tahunAjaranAktif && $semesterAktif) {
                 $jadwalAdminQuery->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-            }
-            if ($semesterAktif) {
                 $jadwalAdminQuery->where('semester_id', $semesterAktif->id);
+            } else {
+                $jadwalAdminQuery->whereRaw('1 = 0');
             }
 
             $jadwalAdmin = $jadwalAdminQuery->get();
@@ -273,11 +285,11 @@ class NilaiController extends Controller
                 ->groupBy('nh.guru_id', 'g.nama')
                 ->orderBy('g.nama');
 
-            if ($tahunAjaranAktif) {
-                $rekapInputGuruQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id);
-            }
-            if ($semesterAktif) {
-                $rekapInputGuruQuery->where('nh.semester_id', $semesterAktif->id);
+            if ($tahunAjaranAktif && $semesterAktif) {
+                $rekapInputGuruQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id)
+                    ->where('nh.semester_id', $semesterAktif->id);
+            } else {
+                $rekapInputGuruQuery->whereRaw('1 = 0');
             }
 
             $rekapInputGuru = $rekapInputGuruQuery->get();
@@ -304,11 +316,11 @@ class NilaiController extends Controller
                 ->orderByDesc('nh.updated_at')
                 ->orderByDesc('nh.id');
 
-            if ($tahunAjaranAktif) {
-                $daftarInputNilaiGuruQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id);
-            }
-            if ($semesterAktif) {
-                $daftarInputNilaiGuruQuery->where('nh.semester_id', $semesterAktif->id);
+            if ($tahunAjaranAktif && $semesterAktif) {
+                $daftarInputNilaiGuruQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id)
+                    ->where('nh.semester_id', $semesterAktif->id);
+            } else {
+                $daftarInputNilaiGuruQuery->whereRaw('1 = 0');
             }
             if ($kelasId) {
                 $daftarInputNilaiGuruQuery->where('nh.kelas_id', $kelasId);
@@ -339,11 +351,10 @@ class NilaiController extends Controller
                 'komponen_nilai.nama_komponen'
             );
 
-        // Filter by active tahun ajaran and semester
-        if ($tahunAjaranAktif) {
+        if (! $tahunAjaranAktif || ! $semesterAktif) {
+            $itemsQuery->whereRaw('1 = 0');
+        } else {
             $itemsQuery->where('nilai_harian.tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
             $itemsQuery->where('nilai_harian.semester_id', $semesterAktif->id);
         }
 
@@ -476,11 +487,11 @@ class NilaiController extends Controller
                 }
             }
 
-            if ($tahunAjaranAktif) {
-                $penilaianQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id);
-            }
-            if ($semesterAktif) {
-                $penilaianQuery->where('nh.semester_id', $semesterAktif->id);
+            if ($tahunAjaranAktif && $semesterAktif) {
+                $penilaianQuery->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id)
+                    ->where('nh.semester_id', $semesterAktif->id);
+            } else {
+                $penilaianQuery->whereRaw('1 = 0');
             }
             if ($kelasId) {
                 $penilaianQuery->where('nh.kelas_id', $kelasId);
@@ -496,7 +507,7 @@ class NilaiController extends Controller
         }
 
         $isViewMode = request()->boolean('view');
-        $showInputForm = $hasTanggalFilter && !$isViewMode && ($kelasId || $mapelId);
+        $showInputForm = $canWriteSemester && $hasTanggalFilter && !$isViewMode && ($kelasId || $mapelId);
         $showBackNavigation = $isEditMode || $isFormativeSource || $showInputForm || $isViewMode;
         $showBackNavigation = $showBackNavigation || $isSumatifSource;
 
@@ -605,8 +616,55 @@ class NilaiController extends Controller
             'isFormativeSource',
             'isSumatifSource',
             'showBackNavigation',
-            'backUrl'
+            'backUrl',
+            'semesterOptions',
+            'canWriteSemester'
         ));
+    }
+
+    public function selectSemester(Request $request)
+    {
+        abort_unless($request->user()?->hasRole('Admin'), 403);
+
+        $validated = $request->validate([
+            'semester_id' => 'nullable|integer|exists:semester,id',
+        ]);
+
+        if (empty($validated['semester_id'])) {
+            $request->session()->forget('nilai_selected_semester_id');
+        } else {
+            $request->session()->put('nilai_selected_semester_id', (int) $validated['semester_id']);
+        }
+
+        return back()->with('success', 'Konteks semester Nilai diperbarui.');
+    }
+
+    private function activeNilaiSemesterContext(): array
+    {
+        $tahunAjaran = TahunAjaran::where('is_active', true)->first();
+        $semester = $tahunAjaran
+            ? Semester::where('tahun_ajaran_id', $tahunAjaran->id)->where('is_active', true)->first()
+            : null;
+
+        return [$tahunAjaran, $semester];
+    }
+
+    private function selectedNilaiSemesterContext(): array
+    {
+        [$tahunAjaranAktif, $semesterAktif] = $this->activeNilaiSemesterContext();
+        $request = request();
+
+        if ($request->user()?->hasRole('Admin') && $request->session()->has('nilai_selected_semester_id')) {
+            $semesterTerpilih = Semester::with('tahunAjaran')->find($request->session()->get('nilai_selected_semester_id'));
+
+            if ($semesterTerpilih?->tahunAjaran) {
+                return [$semesterTerpilih->tahunAjaran, $semesterTerpilih];
+            }
+
+            $request->session()->forget('nilai_selected_semester_id');
+        }
+
+        return [$tahunAjaranAktif, $semesterAktif];
     }
 
         public function simpanBobotNilaiAkhirAsesmen(Request $request)
@@ -628,7 +686,13 @@ class NilaiController extends Controller
             $isGuruBk = $user && $user->hasRole('Guru BK');
             $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
             $semesterAktif = Semester::where('is_active', true)->first();
-            abort_unless($tahunAjaranAktif && $semesterAktif, 422, 'Tahun ajaran dan semester aktif harus tersedia.');
+            abort_unless(
+                $tahunAjaranAktif
+                && $semesterAktif
+                && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id,
+                422,
+                'Tahun ajaran dan semester aktif yang terhubung harus tersedia.'
+            );
 
             $this->authorizeAssessmentClass(
                 (int) $validated['kelas_id'],
@@ -1103,11 +1167,23 @@ class NilaiController extends Controller
             abort_unless($guru, 403);
         }
 
-        $buildAssessmentQuery = function () use ($validated, $guru, $isAdminOrKepala) {
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+        abort_unless(
+            $tahunAjaranAktif
+            && $semesterAktif
+            && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id,
+            422,
+            'Tahun ajaran dan semester aktif yang terhubung harus tersedia.'
+        );
+
+        $buildAssessmentQuery = function () use ($validated, $guru, $isAdminOrKepala, $tahunAjaranAktif, $semesterAktif) {
             $query = DB::table('nilai_harian')
                 ->where('tanggal', $validated['tanggal'])
                 ->where('kelas_id', $validated['kelas_id'])
-                ->where('mapel_id', $validated['mapel_id']);
+                ->where('mapel_id', $validated['mapel_id'])
+                ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+                ->where('semester_id', $semesterAktif->id);
 
             if (! empty($validated['assessment_uuid'])) {
                 $query->where('assessment_uuid', $validated['assessment_uuid']);
@@ -1147,6 +1223,15 @@ class NilaiController extends Controller
             $records = $buildAssessmentQuery()
                 ->lockForUpdate()
                 ->get(['id', 'rencana_pembelajaran_id']);
+
+            if ($records->isEmpty()) {
+                $historicalRecordExists = DB::table('nilai_harian')
+                    ->where('tanggal', $validated['tanggal'])
+                    ->where('kelas_id', $validated['kelas_id'])
+                    ->where('mapel_id', $validated['mapel_id'])
+                    ->exists();
+                abort_if($historicalRecordExists, 422, 'Data nilai periode lama bersifat hanya-baca.');
+            }
 
             abort_if($records->isEmpty(), 404, 'Penilaian tidak ditemukan atau Anda tidak memiliki akses.');
 
@@ -1655,6 +1740,22 @@ class NilaiController extends Controller
         $record = DB::table('nilai_harian')->where('id', $validated['record_id'])->first();
         abort_unless($record, 404);
 
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+        abort_unless(
+            $tahunAjaranAktif
+            && $semesterAktif
+            && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id,
+            422,
+            'Tahun ajaran dan semester aktif yang terhubung harus tersedia.'
+        );
+        abort_unless(
+            (int) $record->tahun_ajaran_id === (int) $tahunAjaranAktif->id
+            && (int) $record->semester_id === (int) $semesterAktif->id,
+            422,
+            'Data nilai periode lama bersifat hanya-baca.'
+        );
+
         $user = auth()->user();
         $guru = $user ? $user->guru : null;
         $isAdminOrKepala = $user && $user->hasAnyRole(['Admin', 'Kepala Sekolah', 'Wakil Kepala Sekolah']);
@@ -1754,8 +1855,15 @@ class NilaiController extends Controller
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
 
-        if (!$tahunAjaranAktif || !$semesterAktif) {
+        if (
+            ! $tahunAjaranAktif
+            || ! $semesterAktif
+            || (int) $semesterAktif->tahun_ajaran_id !== (int) $tahunAjaranAktif->id
+        ) {
             return redirect()->route('nilai.index')->with('error', 'Tahun ajaran atau semester aktif belum diatur.');
+        }
+        if ((int) $semesterAktif->tahun_ajaran_id !== (int) $tahunAjaranAktif->id) {
+            return redirect()->route('nilai.index')->with('error', 'Pasangan tahun ajaran dan semester aktif tidak cocok.');
         }
 
         if (! empty($validated['jenis_penilaian'])) {
@@ -1874,6 +1982,16 @@ class NilaiController extends Controller
             'assessment_uuid' => 'nullable|uuid',
         ]);
 
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+        abort_unless(
+            $tahunAjaranAktif
+            && $semesterAktif
+            && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id,
+            422,
+            'Tahun ajaran dan semester aktif yang terhubung harus tersedia.'
+        );
+
         $user = auth()->user();
         $guru = $user ? $user->guru : null;
         $isAdminOrKepala = $user && $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
@@ -1889,6 +2007,9 @@ class NilaiController extends Controller
         foreach ($validated['nilai'] as $id => $value) {
             $query = DB::table('nilai_harian')
                 ->where('id', $id);
+            $query
+                ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+                ->where('semester_id', $semesterAktif->id);
 
             if ($guru && !$isAdminOrKepala && !$isGuruBk) {
                 $query->where('guru_id', $guru->id);
@@ -1972,7 +2093,11 @@ class NilaiController extends Controller
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
-        if (! $tahunAjaranAktif || ! $semesterAktif) {
+        if (
+            ! $tahunAjaranAktif
+            || ! $semesterAktif
+            || (int) $semesterAktif->tahun_ajaran_id !== (int) $tahunAjaranAktif->id
+        ) {
             return $redirectToGrid()->with('error', 'Tahun ajaran atau semester aktif belum diatur.');
         }
 
@@ -2174,11 +2299,11 @@ class NilaiController extends Controller
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
-        if ($tahunAjaranAktif) {
+        if ($tahunAjaranAktif && $semesterAktif && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id) {
             $query->where('nh.tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
             $query->where('nh.semester_id', $semesterAktif->id);
+        } else {
+            $query->whereRaw('1 = 0');
         }
         if (! empty($filters['rencana_pembelajaran_id'])) {
             $query->where('nh.rencana_pembelajaran_id', $filters['rencana_pembelajaran_id']);
@@ -2344,7 +2469,11 @@ class NilaiController extends Controller
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
         $semesterAktif = Semester::where('is_active', true)->first();
 
-        if (!$tahunAjaranAktif || !$semesterAktif) {
+        if (
+            ! $tahunAjaranAktif
+            || ! $semesterAktif
+            || (int) $semesterAktif->tahun_ajaran_id !== (int) $tahunAjaranAktif->id
+        ) {
             return redirect()->route('nilai.index')->with('error', 'Tahun ajaran atau semester aktif belum diatur.');
         }
 
@@ -2376,7 +2505,9 @@ class NilaiController extends Controller
                 ->where('assessment_uuid', $validated['assessment_uuid'])
                 ->where('kelas_id', $validated['kelas_id'])
                 ->where('mapel_id', $validated['mapel_id'])
-                ->whereDate('tanggal', $validated['tanggal']);
+                ->whereDate('tanggal', $validated['tanggal'])
+                ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+                ->where('semester_id', $semesterAktif->id);
 
             if (! $user->hasAnyRole(['Admin', 'Kepala Sekolah'])) {
                 $assessmentQuery->where('guru_id', $guru->id);
@@ -2454,6 +2585,16 @@ class NilaiController extends Controller
                 'source' => 'nullable|in:nilai,asesmen-formatif,asesmen-sumatif',
         ]);
 
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = Semester::where('is_active', true)->first();
+        abort_unless(
+                $tahunAjaranAktif
+                && $semesterAktif
+                && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id,
+                422,
+                'Tahun ajaran dan semester aktif yang terhubung harus tersedia.'
+        );
+
         $user = auth()->user();
         $guru = $user ? $user->guru : null;
         $isAdminOrKepala = $user && $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
@@ -2467,7 +2608,9 @@ class NilaiController extends Controller
         $query = DB::table('nilai_harian')
             ->where('tanggal', $validated['tanggal'])
             ->where('kelas_id', $validated['kelas_id'])
-            ->where('mapel_id', $validated['mapel_id']);
+            ->where('mapel_id', $validated['mapel_id'])
+            ->where('tahun_ajaran_id', $tahunAjaranAktif->id)
+            ->where('semester_id', $semesterAktif->id);
 
         if (! empty($validated['assessment_uuid'])) {
             $query->where('assessment_uuid', $validated['assessment_uuid']);

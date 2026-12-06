@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\ApiKey;
+use App\Models\EkskulAnggota;
+use App\Models\Ekstrakurikuler;
 use App\Models\Guru;
 use App\Models\JadwalKbm;
 use App\Models\JamBelajar;
@@ -155,6 +157,62 @@ class SimadisMasterDataApiTest extends TestCase
             [$secondSemesterSchedule->id],
             $secondSemesterResponse->json('pembelajaran.0.jadwal_kbm_ids')
         );
+    }
+
+    public function test_it_exports_only_accepted_members_with_active_student_identities(): void
+    {
+        $apiKey = Str::random(48);
+        ApiKey::create([
+            'name' => 'Extracurricular members test',
+            'key_prefix' => substr($apiKey, 0, 12),
+            'key_hash' => hash('sha256', $apiKey),
+        ]);
+        $kelas = Kelas::create(['nama_kelas' => 'X API']);
+        $acceptedStudent = Siswa::create([
+            'nama' => 'Siswa Aktif',
+            'nis' => '1001',
+            'nisn' => '9001',
+            'kelas_id' => $kelas->id,
+            'status_aktif' => true,
+        ]);
+        $pendingStudent = Siswa::create([
+            'nama' => 'Siswa Pending',
+            'nis' => '1002',
+            'nisn' => '9002',
+            'kelas_id' => $kelas->id,
+            'status_aktif' => true,
+        ]);
+        $inactiveStudent = Siswa::create([
+            'nama' => 'Siswa Nonaktif',
+            'nis' => '1003',
+            'nisn' => '9003',
+            'kelas_id' => $kelas->id,
+            'status_aktif' => false,
+        ]);
+        $extracurricular = Ekstrakurikuler::create([
+            'nama' => 'Pramuka API',
+            'status' => 'aktif',
+        ]);
+
+        foreach ([
+            [$acceptedStudent, 'diterima'],
+            [$pendingStudent, 'pending'],
+            [$inactiveStudent, 'diterima'],
+        ] as [$student, $status]) {
+            EkskulAnggota::create([
+                'ekstrakurikuler_id' => $extracurricular->id,
+                'siswa_id' => $student->id,
+                'status_pendaftaran' => $status,
+                'tanggal_daftar' => '2026-12-01',
+            ]);
+        }
+
+        $this->getJson('/api/master-data', ['X-API-Key' => $apiKey])
+            ->assertOk()
+            ->assertJsonCount(1, 'ekstrakurikuler.0.anggota')
+            ->assertJsonPath('ekstrakurikuler.0.anggota.0.siswa.id', $acceptedStudent->id)
+            ->assertJsonPath('ekstrakurikuler.0.anggota.0.siswa.nis', '1001')
+            ->assertJsonPath('ekstrakurikuler.0.anggota.0.siswa.nisn', '9001');
     }
 
     private function createSchedule(

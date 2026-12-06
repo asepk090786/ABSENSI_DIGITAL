@@ -7,6 +7,8 @@ use App\Models\AbsensiGuru;
 use App\Models\AbsensiGuruLog;
 use App\Models\Guru;
 use App\Models\Role;
+use App\Models\Semester;
+use App\Models\TahunAjaran;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +22,8 @@ class AdminAbsensiGuruAuditTest extends TestCase
     {
         parent::setUp();
         $this->withoutMiddleware(VerifyCsrfToken::class);
+        $year = TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
+        Semester::create(['tahun_ajaran_id' => $year->id, 'nama_semester' => 'Ganjil', 'is_active' => true]);
     }
 
     public function test_admin_attendance_input_and_edits_are_logged_with_actor_and_statuses(): void
