@@ -134,6 +134,7 @@ Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function(){
     });
 
     Route::prefix('supervisi')->name('supervisi.')->group(function () {
+        Route::post('semester', [SupervisiController::class, 'selectSemester'])->name('semester.select');
         Route::get('dashboard', [SupervisiController::class, 'dashboard'])->name('dashboard');
         Route::get('prasupervisi', [SupervisiController::class, 'prasupervisi'])->name('prasupervisi');
         Route::get('pelaksanaan', [SupervisiController::class, 'pelaksanaan'])->name('pelaksanaan');
@@ -249,6 +250,7 @@ Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function(){
     Route::post('absensi/verification/save', ['App\Http\Controllers\AbsensiController', 'saveVerificationConfig'])->name('absensi.verification.save');
     Route::post('absensi/verification/manual/save', ['App\Http\Controllers\AbsensiController', 'saveManualVerificationConfig'])->name('absensi.verification.manual.save');
     Route::post('absensi/verification/load-state', ['App\Http\Controllers\AbsensiController', 'loadVerificationState'])->name('absensi.verification.load-state');
+    Route::post('absensi/semester', ['App\Http\Controllers\AbsensiController', 'selectSemester'])->name('absensi.semester.select');
     Route::get('absensi/generate', ['App\Http\Controllers\AbsensiController', 'generateForm'])->name('absensi.generate.form');
     Route::post('absensi/generate', ['App\Http\Controllers\AbsensiController', 'generateStore'])->name('absensi.generate.store');
     Route::delete('absensi/delete-by-date', ['App\Http\Controllers\AbsensiController', 'destroyByDate'])->name('absensi.destroy-by-date');
@@ -272,6 +274,7 @@ Route::middleware(['auth', 'tenaga_pendidikan.access'])->group(function(){
     Route::get('absensi/rekap-bulanan/export', ['App\Http\Controllers\AbsensiController', 'exportRekapBulanan'])->name('absensi.rekap-bulanan.export');
     Route::get('absensi/rekap-bulanan/print', ['App\Http\Controllers\AbsensiController', 'printRekapBulanan'])->name('absensi.rekap-bulanan.print');
     Route::resource('absensi','App\Http\Controllers\AbsensiController');
+    Route::post('nilai/semester', ['App\Http\Controllers\NilaiController', 'selectSemester'])->name('nilai.semester.select');
     Route::resource('nilai','App\Http\Controllers\NilaiController')->only(['index', 'store']);
     Route::post('nilai/update-batch', ['App\Http\Controllers\NilaiController', 'updateBatch'])->name('nilai.update-batch');
     Route::post('nilai/preview-input', ['App\Http\Controllers\NilaiController', 'previewInput'])->name('nilai.preview-input');
