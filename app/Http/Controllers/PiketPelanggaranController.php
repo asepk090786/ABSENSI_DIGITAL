@@ -14,6 +14,11 @@ class PiketPelanggaranController extends Controller
 {
     public function index(Request $request)
     {
+        $validated = $request->validate([
+            'kelas_id' => 'nullable|integer|exists:kelas,id',
+            'tanggal' => 'nullable|date_format:Y-m-d',
+        ]);
+
         $user = auth()->user();
         $hariPiketArr = (array) ($user->guru->hari_piket ?? []);
         $todayEng = \Carbon\Carbon::now()->format('l');
@@ -29,9 +34,12 @@ class PiketPelanggaranController extends Controller
         }
 
         [$tahunAjaranAktif, $semesterAktif] = $this->activePiketSemesterContext();
+        $selectedTanggal = $validated['tanggal'] ?? now()->format('Y-m-d');
+        $this->ensureDateIsInActiveSemester($selectedTanggal, $semesterAktif);
+
         if (
             (bool) app(SettingsManager::class)->get('attendance.block_past_dates_for_guru_piket', false)
-            && Carbon::parse($validated['tanggal'])->startOfDay()->lt(Carbon::today())
+            && Carbon::parse($selectedTanggal)->startOfDay()->lt(Carbon::today())
         ) {
             abort(403, 'Pengaturan Admin memblokir input Guru Piket untuk tanggal yang sudah terlewat.');
         }
@@ -44,8 +52,7 @@ class PiketPelanggaranController extends Controller
             ->orderBy('k.nama_kelas')
             ->get();
 
-        $kelasId = $request->get('kelas_id');
-        $selectedTanggal = $request->get('tanggal', now()->format('Y-m-d'));
+        $kelasId = $validated['kelas_id'] ?? null;
 
         $siswaList = collect();
         $existingBySiswa = collect();
@@ -137,6 +144,8 @@ class PiketPelanggaranController extends Controller
         ]);
 
         [$tahunAjaranAktif, $semesterAktif] = $this->activePiketSemesterContext();
+        $this->ensureDateIsInActiveSemester($validated['tanggal'], $semesterAktif);
+
         $jamKeSatu = DB::table('jam_belajar')->orderBy('urutan')->first();
 
         $jamBelajarId = $jamKeSatu->id ?? DB::table('jam_belajar')->value('id');
@@ -310,5 +319,29 @@ class PiketPelanggaranController extends Controller
         );
 
         return [$tahunAjaranAktif, $semesterAktif];
+    }
+
+    private function ensureDateIsInActiveSemester(string $date, object $semester): void
+    {
+        abort_unless(
+            ! empty($semester->tanggal_mulai),
+            422,
+            'Tanggal mulai semester aktif belum dikonfigurasi.'
+        );
+
+        $selectedDate = Carbon::parse($date)->startOfDay();
+        $semesterStart = Carbon::parse($semester->tanggal_mulai)->startOfDay();
+        $nextSemesterStart = DB::table('semester')
+            ->whereNotNull('tanggal_mulai')
+            ->where('tanggal_mulai', '>', $semester->tanggal_mulai)
+            ->orderBy('tanggal_mulai')
+            ->value('tanggal_mulai');
+
+        abort_if(
+            $selectedDate->lt($semesterStart)
+            || ($nextSemesterStart && $selectedDate->gte(Carbon::parse($nextSemesterStart)->startOfDay())),
+            422,
+            'Tanggal yang dipilih berada di luar semester aktif.'
+        );
     }
 }
