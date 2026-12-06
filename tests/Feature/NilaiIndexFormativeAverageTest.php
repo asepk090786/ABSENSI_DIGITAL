@@ -27,10 +27,11 @@ class NilaiIndexFormativeAverageTest extends TestCase
             'nama' => 'Siswa Uji',
             'kelas_id' => $kelas->id,
         ]);
-        $tahunAjaran = TahunAjaran::create(['nama_tahun' => '2026/2027']);
+        $tahunAjaran = TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
         $semester = Semester::create([
             'tahun_ajaran_id' => $tahunAjaran->id,
             'nama_semester' => 'Ganjil',
+            'is_active' => true,
         ]);
 
         DB::table('nilai_harian')->insert([

@@ -12,6 +12,7 @@
             </div>
             <div class="card-body">
                 <p class="text-muted">Laporan supervisi menampilkan ringkasan guru, fokus, jadwal, hasil observasi, refleksi, dan tindak lanjut yang telah disepakati.</p>
+                @include('akademik.supervisi._semester_context')
             </div>
         </div>
 
@@ -21,11 +22,11 @@
                 <form method="GET" action="{{ route('supervisi.laporan') }}" class="row g-3">
                     <div class="col-md-2">
                         <label class="form-label small">Dari Tanggal</label>
-                        <input type="date" name="dari_tanggal" class="form-control form-control-sm" value="{{ request('dari_tanggal', now()->startOfYear()->format('Y-m-d')) }}">
+                        <input type="date" name="dari_tanggal" class="form-control form-control-sm" value="{{ request('dari_tanggal') }}">
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small">Sampai Tanggal</label>
-                        <input type="date" name="sampai_tanggal" class="form-control form-control-sm" value="{{ request('sampai_tanggal', now()->format('Y-m-d')) }}">
+                        <input type="date" name="sampai_tanggal" class="form-control form-control-sm" value="{{ request('sampai_tanggal') }}">
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small">Guru</label>
@@ -79,12 +80,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse(\App\Models\Supervisi::with('guru.user', 'mataPelajaran', 'kelas', 'postConference.actionPlans')
-                            ->whereDate('tanggal', '>=', request('dari_tanggal', now()->startOfYear()))
-                            ->whereDate('tanggal', '<=', request('sampai_tanggal', now()))
-                            ->when(request('guru'), fn($q) => $q->whereHas('guru.user', fn($sq) => $sq->where('name', 'like', '%'.request('guru').'%')))
-                            ->when(request('status'), fn($q) => $q->where('status', request('status')))
-                            ->orderBy('tanggal', 'desc')->get() as $key => $supervisi)
+                        @forelse($items as $key => $supervisi)
                             <tr>
                                 <td>{{ $key + 1 }}</td>
                                 <td><strong>{{ $supervisi->guru->user->name ?? $supervisi->guru->nama }}</strong></td>
@@ -139,24 +135,11 @@
 
         {{-- Summary Stats --}}
         <div class="row mt-4">
-            @php
-                $allSupervisions = \App\Models\Supervisi::whereDate('tanggal', '>=', request('dari_tanggal', now()->startOfYear()))
-                    ->whereDate('tanggal', '<=', request('sampai_tanggal', now()))
-                    ->when(request('guru'), fn($q) => $q->whereHas('guru.user', fn($sq) => $sq->where('name', 'like', '%'.request('guru').'%')))
-                    ->when(request('status'), fn($q) => $q->where('status', request('status')))
-                    ->get();
-                $selesai = $allSupervisions->where('status', 'Selesai')->count();
-                $berlangsung = $allSupervisions->where('status', 'Berlangsung')->count();
-                $terjadwal = $allSupervisions->where('status', 'Terjadwal')->count();
-                $draft = $allSupervisions->where('status', 'Draft')->count();
-                $withPostConf = $allSupervisions->filter(fn($s) => $s->postConference)->count();
-                $withActionPlan = $allSupervisions->filter(fn($s) => $s->postConference?->actionPlans->count() > 0)->count();
-            @endphp
             <div class="col-md-2">
                 <div class="card text-center border-primary">
                     <div class="card-body">
                         <h5 class="card-title small">Total</h5>
-                        <h2 class="text-primary">{{ $allSupervisions->count() }}</h2>
+                        <h2 class="text-primary">{{ $total }}</h2>
                     </div>
                 </div>
             </div>
