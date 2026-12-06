@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\AbsensiGuru;
 use App\Models\Guru;
 use App\Models\Role;
+use App\Models\Semester;
+use App\Models\TahunAjaran;
 use App\Models\User;
 use App\Services\SettingsManager;
 use Carbon\Carbon;
@@ -24,6 +26,8 @@ class AdminAbsensiGuruLockEvidenceTest extends TestCase
     {
         parent::setUp();
         $this->withoutMiddleware(VerifyCsrfToken::class);
+        $year = TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
+        Semester::create(['tahun_ajaran_id' => $year->id, 'nama_semester' => 'Ganjil', 'is_active' => true]);
         $this->settings = new FakeGuruPiketAttendanceSettingsManager();
         $this->app->instance(SettingsManager::class, $this->settings);
     }
@@ -112,9 +116,9 @@ class AdminAbsensiGuruLockEvidenceTest extends TestCase
                 'tanggal' => $tanggal,
                 'status' => 'izin',
             ])
-            ->assertSessionHas('success', 'Absensi guru berhasil disimpan.');
+            ->assertStatus(422);
 
-        $this->assertSame('izin', $absensi->fresh()->status);
+        $this->assertSame('hadir', $absensi->fresh()->status);
 
         $this->actingAs($admin)
             ->post(route('admin.absensi_guru.lock'), [
@@ -302,8 +306,8 @@ class AdminAbsensiGuruLockEvidenceTest extends TestCase
                 'tanggal' => '2026-10-29',
                 'status' => 'izin',
             ])
-            ->assertSessionHas('success', 'Absensi guru berhasil disimpan.');
-        $this->assertSame('izin', $absensiLampau->fresh()->status);
+            ->assertStatus(422);
+        $this->assertSame('hadir', $absensiLampau->fresh()->status);
     }
 
     public function test_past_date_setting_defaults_to_existing_piket_behavior(): void
