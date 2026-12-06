@@ -16,6 +16,8 @@ class Supervisi extends Model
         'mata_pelajaran_id',
         'kelas_id',
         'jadwal_kbm_id',
+        'tahun_ajaran_id',
+        'semester_id',
         'tanggal',
         'jam_ke',
         'tujuan',
@@ -56,6 +58,16 @@ class Supervisi extends Model
     public function jadwalKbm()
     {
         return $this->belongsTo(JadwalKbm::class);
+    }
+
+    public function tahunAjaran()
+    {
+        return $this->belongsTo(TahunAjaran::class);
+    }
+
+    public function semester()
+    {
+        return $this->belongsTo(Semester::class);
     }
 
     public function observationItems()
