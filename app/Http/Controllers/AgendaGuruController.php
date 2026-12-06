@@ -71,7 +71,7 @@ class AgendaGuruController extends Controller
 
         // Get active tahun and semester
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
 
         if (!$tahun || !$semester) {
             return redirect()->route('home')
@@ -150,7 +150,12 @@ class AgendaGuruController extends Controller
         ]);
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
+
+        if (! $tahun || ! $semester) {
+            return redirect()->route('agenda_guru.index')
+                ->with('error', 'Tahun ajaran atau semester belum di-set aktif.');
+        }
 
         DB::transaction(function () use ($validated, $pencatatGuru, $tahun, $semester) {
             foreach ($validated['attendance'] as $guruId => $item) {
@@ -192,7 +197,7 @@ class AgendaGuruController extends Controller
 
         // Get active tahun and semester
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
 
         if (!$tahun || !$semester) {
             return redirect()->route('agenda_guru.index')
@@ -249,7 +254,12 @@ class AgendaGuruController extends Controller
 
         // Get active tahun and semester
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
+
+        if (! $tahun || ! $semester) {
+            return redirect()->route('agenda_guru.index')
+                ->with('error', 'Tahun ajaran atau semester belum di-set aktif.');
+        }
 
         $availableJamBelajar = $this->getAvailableJamBelajarForGuruAndDate($guru, $validated['tanggal'], $tahun, $semester);
         $availableJamBelajarIds = $availableJamBelajar->pluck('id')->map(fn ($id) => (int) $id)->all();
@@ -314,12 +324,14 @@ class AgendaGuruController extends Controller
             abort(403, 'Tidak diizinkan mengakses agenda guru ini');
         }
 
+        abort_unless($this->isAgendaInActiveSemester($agendaGuru), 404);
+
         if ($this->isPastDate($agendaGuru->tanggal) && ! $this->canEditPastAgenda($user)) {
             abort(403, 'Akses ditolak. Agenda guru tanggal lampau hanya dapat diedit oleh Admin, Wali Kelas, atau Guru BK.');
         }
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
 
         if (!$tahun || !$semester) {
             return redirect()->route('agenda_guru.index')
@@ -348,6 +360,8 @@ class AgendaGuruController extends Controller
         if (!$guru || $agendaGuru->guru_id != $guru->id) {
             abort(403, 'Tidak diizinkan mengubah agenda guru ini');
         }
+
+        abort_unless($this->isAgendaInActiveSemester($agendaGuru), 404);
 
         if ($this->isPastDate($agendaGuru->tanggal) && ! $this->canEditPastAgenda($user)) {
             abort(403, 'Akses ditolak. Agenda guru tanggal lampau hanya dapat diedit oleh Admin, Wali Kelas, atau Guru BK.');
@@ -379,7 +393,7 @@ class AgendaGuruController extends Controller
         }
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
 
         if (!$tahun || !$semester) {
             return redirect()->route('agenda_guru.index')
@@ -430,6 +444,8 @@ class AgendaGuruController extends Controller
             abort(403, 'Tidak diizinkan menghapus agenda guru ini');
         }
 
+        abort_unless($this->isAgendaInActiveSemester($agendaGuru), 404);
+
         if ($this->isPastDate($agendaGuru->tanggal) && ! $this->canEditPastAgenda($user)) {
             abort(403, 'Akses ditolak. Agenda guru tanggal lampau hanya dapat dihapus oleh Admin, Wali Kelas, atau Guru BK.');
         }
@@ -438,6 +454,27 @@ class AgendaGuruController extends Controller
 
         return redirect()->route('agenda_guru.index')
             ->with('success', 'Agenda guru berhasil dihapus');
+    }
+
+    private function activeSemesterForYear($tahun)
+    {
+        return $tahun
+            ? DB::table('semester')
+                ->where('tahun_ajaran_id', $tahun->id)
+                ->where('is_active', 1)
+                ->first()
+            : null;
+    }
+
+    private function isAgendaInActiveSemester(AgendaGuru $agendaGuru): bool
+    {
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
+
+        return $tahun
+            && $semester
+            && (int) $agendaGuru->tahun_ajaran_id === (int) $tahun->id
+            && (int) $agendaGuru->semester_id === (int) $semester->id;
     }
 
     private function canEditPastAgenda($user): bool
@@ -525,7 +562,7 @@ class AgendaGuruController extends Controller
 
         // Get active tahun and semester
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
 
         if (!$tahun || !$semester) {
             return redirect()->route('agenda_guru.index')
@@ -729,7 +766,7 @@ class AgendaGuruController extends Controller
         $sekolah = DB::table('sekolah')->first();
         $sekolahNama = $sekolah->nama_sekolah ?? '';
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
         $tahunAjaran = $tahun->nama_tahun ?? $tahun->nama_tahun_ajaran ?? '';
         $semesterNama = $semester->nama_semester ?? '';
 
@@ -865,7 +902,7 @@ class AgendaGuruController extends Controller
         $sekolah = DB::table('sekolah')->first();
         $sekolahNama = $sekolah->nama_sekolah ?? '';
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
         $tahunAjaran = $tahun->nama_tahun ?? $tahun->nama_tahun_ajaran ?? '';
         $semesterNama = $semester->nama_semester ?? '';
 
@@ -984,7 +1021,7 @@ class AgendaGuruController extends Controller
         $sekolah = DB::table('sekolah')->first();
         $sekolahNama = $sekolah->nama_sekolah ?? '';
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $this->activeSemesterForYear($tahun);
         $tahunAjaran = $tahun->nama_tahun ?? $tahun->nama_tahun_ajaran ?? '';
         $semesterNama = $semester->nama_semester ?? '';
 

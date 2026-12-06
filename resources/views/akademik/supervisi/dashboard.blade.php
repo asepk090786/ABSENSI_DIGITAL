@@ -38,12 +38,52 @@
     </div>
 </div>
 
+@include('akademik.supervisi._semester_context')
+
+@if($unmappedCount > 0)
+    <div class="alert alert-warning">
+        <strong>{{ $unmappedCount }} data Supervisi belum terpetakan ke semester.</strong>
+        Data ini tidak dicampurkan ke daftar semester. Periksa jadwal terkait sebelum menentukan semester.
+        @if(auth()->user()?->hasRole('Admin'))
+            <div class="table-responsive mt-3">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Tanggal</th>
+                            <th>Guru</th>
+                            <th>Kelas</th>
+                            <th>Mata Pelajaran</th>
+                            <th>Jadwal KBM</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($unmappedSupervisi as $unmappedItem)
+                            <tr>
+                                <td>{{ $unmappedItem->tanggal?->format('d-m-Y') ?? '-' }}</td>
+                                <td>{{ $unmappedItem->guru->nama ?? '-' }}</td>
+                                <td>{{ $unmappedItem->kelas->nama_kelas ?? '-' }}</td>
+                                <td>{{ $unmappedItem->mataPelajaran->nama_mapel ?? '-' }}</td>
+                                <td>{{ $unmappedItem->jadwal_kbm_id ?? 'Tidak tersedia' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+                @if($unmappedCount > $unmappedSupervisi->count())
+                    <div class="small text-muted mt-2">Menampilkan 20 data pertama.</div>
+                @endif
+            </div>
+        @endif
+    </div>
+@endif
+
 <div class="row mt-4">
     <div class="col-12">
         <div class="card shadow-sm border-0">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h4 class="card-title mb-0">Tahapan Supervisi</h4>
-                <a href="{{ route('akademik.supervisi.create') }}" class="btn btn-primary btn-sm">Tambah Supervisi</a>
+                @if($canWrite)
+                    <a href="{{ route('akademik.supervisi.create') }}" class="btn btn-primary btn-sm">Tambah Supervisi</a>
+                @endif
             </div>
             <div class="card-body">
                 <div class="row g-3">
