@@ -3,6 +3,7 @@
 @section('title', 'Daftar Nilai')
 
 @section('content')
+@if($canWriteSemester ?? false)
 <div class="modal fade" id="modalPilihRekapNilai" tabindex="-1" aria-labelledby="modalPilihRekapNilaiLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -10,6 +11,7 @@
                 <h5 class="modal-title" id="modalPilihRekapNilaiLabel">Pilih Rekap Penilaian</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
+            @endif
             <div class="modal-body">
                 <div class="d-grid gap-2">
                     <a href="#" class="btn btn-outline-primary text-start" id="linkRekapFormatif" data-route="{{ route('nilai.rekap.formatif') }}">
@@ -24,6 +26,7 @@
     </div>
 </div>
 
+@if($canWriteSemester ?? false)
 <div class="modal fade" id="modalBobotNilaiAkhir" tabindex="-1" aria-labelledby="modalBobotNilaiAkhirLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -31,6 +34,7 @@
                 <h5 class="modal-title" id="modalBobotNilaiAkhirLabel">Atur Bobot Nilai Akhir</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
+            @endif
             <div class="modal-body">
                 <form method="POST" action="{{ route('nilai.bobot-akhir-asesmen.update') }}" id="formBobotNilaiAkhir">
                     @csrf
@@ -116,8 +120,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 <div class="text-muted mt-1">Kelola data nilai harian siswa per mata pelajaran</div>
                 @if($tahunAjaranAktif && $semesterAktif)
                 <div class="text-muted small mt-2">
-                    <i class="ti ti-calendar me-1"></i>{{ $tahunAjaranAktif->tahun_ajaran }} - <strong>{{ $semesterAktif->nama_semester }}</strong>
+                    <i class="ti ti-calendar me-1"></i>{{ $tahunAjaranAktif->nama_tahun }} - <strong>{{ $semesterAktif->nama_semester }}</strong>
                 </div>
+                @endif
+                @if(auth()->user()->hasRole('Admin') && !($canWriteSemester ?? false))
+                    <div class="small text-warning mt-1">Mode riwayat — hanya dapat dilihat</div>
                 @endif
             </div>
             <div class="col-auto ms-auto d-print-none">
@@ -128,7 +135,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     <a href="{{ $backUrl }}" class="btn btn-outline-secondary">
                         <i class="ti ti-arrow-left me-1"></i>Kembali
                     </a>
-                @elseif(!$isSiswaWithoutClassPosition)
+                @elseif(!$isSiswaWithoutClassPosition && ($canWriteSemester ?? false))
                 <div >
                     <a href="#" class="btn btn-outline-primary d-none d-sm-inline-block" data-bs-toggle="modal" data-bs-target="#modalImportNilai">
                         <i class="ti ti-file-import"></i>
@@ -141,6 +148,39 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
                 @endif
             </div>
+            @if(auth()->user()->hasRole('Admin'))
+            <div class="container-xl mt-3">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="small text-muted">Konteks data Nilai</div>
+                            <strong>
+                                @if($semesterAktif)
+                                    {{ $tahunAjaranAktif->nama_tahun ?? 'Tahun ajaran' }} — {{ $semesterAktif->nama_semester }}
+                                @else
+                                    Belum ada semester aktif
+                                @endif
+                            </strong>
+                            @if(!($canWriteSemester ?? false))
+                                <div class="small text-warning">Mode riwayat — hanya dapat dilihat</div>
+                            @endif
+                        </div>
+                        <form method="POST" action="{{ route('nilai.semester.select') }}" class="d-flex flex-wrap gap-2 align-items-center">
+                            @csrf
+                            <select name="semester_id" class="form-select form-select-sm" aria-label="Pilih semester Nilai">
+                                <option value="">Gunakan semester aktif</option>
+                                @foreach($semesterOptions as $semesterOption)
+                                    <option value="{{ $semesterOption->id }}" @selected($semesterAktif?->id === $semesterOption->id)>
+                                        {{ $semesterOption->tahunAjaran->nama_tahun ?? 'Tahun ajaran' }} — {{ $semesterOption->nama_semester }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <button type="submit" class="btn btn-outline-primary btn-sm">Terapkan</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            @endif
         </div>
     </div>
 </div>
@@ -456,27 +496,29 @@ document.addEventListener('DOMContentLoaded', function () {
                                         <td>{{ $row->mapel }}</td>
                                         <td>
                                             <div class="small text-muted mb-1">Rata-rata: {{ $row->formatif }}</div>
-                                            @if($row->mapel_id)
+                                            @if($row->mapel_id && ($canWriteSemester ?? false))
                                                 <a href="{{ route('nilai.asesmen.formatif', ['kelas_id' => $row->kelas_id, 'mapel_id' => $row->mapel_id]) }}" class="btn btn-sm btn-outline-primary" title="Kelola Asesmen Formatif">Kelola</a>
                                             @endif
                                         </td>
                                         <td>
                                             <div class="small text-muted mb-1">Rata-rata: {{ $row->sumatif }}</div>
-                                            @if($row->mapel_id)
+                                            @if($row->mapel_id && ($canWriteSemester ?? false))
                                                 <a href="{{ route('nilai.asesmen.sumatif', ['kelas_id' => $row->kelas_id, 'mapel_id' => $row->mapel_id]) }}" class="btn btn-sm btn-outline-success" title="Kelola Asesmen Sumatif">Kelola</a>
                                             @endif
                                         </td>
                                         <td class="text-center">
                                             <span class="fw-semibold">{{ $row->nilai_akhir !== null ? number_format($row->nilai_akhir, 2) : '-' }}</span>
-                                            @if($row->mapel_id)
+                                            @if($row->mapel_id && ($canWriteSemester ?? false))
                                                 <a href="{{ route('nilai.rekap.akhir-asesmen', ['kelas_id' => $row->kelas_id, 'mapel_id' => $row->mapel_id]) }}" class="btn btn-sm btn-outline-info ms-1" title="Lihat rincian nilai akhir" aria-label="Lihat rincian nilai akhir"><i class="ti ti-eye"></i></a>
                                             @endif
                                         </td>
                                         <td class="text-center">
                                             <div class="d-flex justify-content-center gap-2">
-                                                @if($row->mapel_id)
+                                                @if($row->mapel_id && ($canWriteSemester ?? false))
                                                     <button type="button" class="btn btn-sm btn-info text-white" title="Lihat rekap nilai" aria-label="Lihat rekap nilai" data-bs-toggle="modal" data-bs-target="#modalPilihRekapNilai" data-kelas-id="{{ $row->kelas_id }}" data-mapel-id="{{ $row->mapel_id }}"><i class="ti ti-eye"></i></button>
-                                                    <button type="button" class="btn btn-sm btn-primary" title="Atur bobot nilai akhir" aria-label="Atur bobot nilai akhir" data-bs-toggle="modal" data-bs-target="#modalBobotNilaiAkhir" data-kelas-id="{{ $row->kelas_id }}" data-mapel-id="{{ $row->mapel_id }}" data-bobot-formatif="{{ $row->bobot_formatif }}" data-bobot-sumatif="{{ $row->bobot_sumatif }}"><i class="ti ti-edit"></i></button>
+                                                    @if($canWriteSemester ?? false)
+                                                        <button type="button" class="btn btn-sm btn-primary" title="Atur bobot nilai akhir" aria-label="Atur bobot nilai akhir" data-bs-toggle="modal" data-bs-target="#modalBobotNilaiAkhir" data-kelas-id="{{ $row->kelas_id }}" data-mapel-id="{{ $row->mapel_id }}" data-bobot-formatif="{{ $row->bobot_formatif }}" data-bobot-sumatif="{{ $row->bobot_sumatif }}"><i class="ti ti-edit"></i></button>
+                                                    @endif
                                                 @endif
                                             </div>
                                         </td>
@@ -539,7 +581,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         </div>
                         @endif
                     @elseif(!$showInputForm)
-                        @if($isViewMode && !empty($selectedTanggalNilai) && ($nilaiTableRows ?? collect())->count() > 0)
+                        @if($isViewMode && ($canWriteSemester ?? false) && !empty($selectedTanggalNilai) && ($nilaiTableRows ?? collect())->count() > 0)
                             <form method="POST" action="{{ route('nilai.update-batch') }}">
                                 @csrf
                                 <input type="hidden" name="kelas_id" value="{{ $kelasId }}">
@@ -628,22 +670,24 @@ document.addEventListener('DOMContentLoaded', function () {
                                                 <a href="{{ route('nilai.index', ['kelas_id' => $kelasId, 'mapel_id' => $mapelId, 'tanggal_nilai' => $penilaian->tanggal, 'rencana_pembelajaran_id' => $penilaian->rencana_pembelajaran_id, 'komponen_id' => $penilaian->komponen_id ?? 0, 'assessment_uuid' => $penilaian->assessment_uuid, 'source' => 'nilai', 'view' => 1]) }}" class="btn btn-sm btn-info" title="Lihat">
                                                     <i class="ti ti-eye"></i>
                                                 </a>
-                                                <a href="{{ route('nilai.index', ['kelas_id' => $kelasId, 'mapel_id' => $mapelId, 'tanggal_nilai' => $penilaian->tanggal, 'rencana_pembelajaran_id' => $penilaian->rencana_pembelajaran_id, 'komponen_id' => $penilaian->komponen_id ?? 0, 'assessment_uuid' => $penilaian->assessment_uuid, 'edit' => 1, 'source' => 'nilai']) }}" class="btn btn-sm btn-primary" title="Input Nilai">
-                                                    <i class="ti ti-edit me-1"></i>Input Nilai
-                                                </a>
-                                                <form action="{{ route('nilai.penilaian.destroy') }}" method="POST" class="d-inline" onsubmit="return confirm('Hapus penilaian ini? Semua nilai yang terkait akan ikut terhapus.')">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <input type="hidden" name="tanggal" value="{{ $penilaian->tanggal }}">
-                                                    <input type="hidden" name="rencana_pembelajaran_id" value="{{ $penilaian->rencana_pembelajaran_id }}">
-                                                    <input type="hidden" name="komponen_id" value="{{ $penilaian->komponen_id ?? '' }}">
-                                                    <input type="hidden" name="assessment_uuid" value="{{ $penilaian->assessment_uuid ?? '' }}">
-                                                    <input type="hidden" name="kelas_id" value="{{ $kelasId }}">
-                                                    <input type="hidden" name="mapel_id" value="{{ $mapelId }}">
-                                                    <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
-                                                        <i class="ti ti-trash"></i>
-                                                    </button>
-                                                </form>
+                                                @if($canWriteSemester ?? false)
+                                                    <a href="{{ route('nilai.index', ['kelas_id' => $kelasId, 'mapel_id' => $mapelId, 'tanggal_nilai' => $penilaian->tanggal, 'rencana_pembelajaran_id' => $penilaian->rencana_pembelajaran_id, 'komponen_id' => $penilaian->komponen_id ?? 0, 'assessment_uuid' => $penilaian->assessment_uuid, 'edit' => 1, 'source' => 'nilai']) }}" class="btn btn-sm btn-primary" title="Input Nilai">
+                                                        <i class="ti ti-edit me-1"></i>Input Nilai
+                                                    </a>
+                                                    <form action="{{ route('nilai.penilaian.destroy') }}" method="POST" class="d-inline" onsubmit="return confirm('Hapus penilaian ini? Semua nilai yang terkait akan ikut terhapus.')">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <input type="hidden" name="tanggal" value="{{ $penilaian->tanggal }}">
+                                                        <input type="hidden" name="rencana_pembelajaran_id" value="{{ $penilaian->rencana_pembelajaran_id }}">
+                                                        <input type="hidden" name="komponen_id" value="{{ $penilaian->komponen_id ?? '' }}">
+                                                        <input type="hidden" name="assessment_uuid" value="{{ $penilaian->assessment_uuid ?? '' }}">
+                                                        <input type="hidden" name="kelas_id" value="{{ $kelasId }}">
+                                                        <input type="hidden" name="mapel_id" value="{{ $mapelId }}">
+                                                        <button type="submit" class="btn btn-sm btn-danger" title="Hapus">
+                                                            <i class="ti ti-trash"></i>
+                                                        </button>
+                                                    </form>
+                                                @endif
                                             </td>
                                         </tr>
                                         @endforeach
@@ -769,7 +813,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         <p class="empty-subtitle text-muted">
                             Tambahkan nilai siswa dengan mengklik tombol "Tambah Nilai" di atas.
                         </p>
-                        @unless($isSiswaWithoutClassPosition || $showBackNavigation)
+                        @unless($isSiswaWithoutClassPosition || $showBackNavigation || !($canWriteSemester ?? false))
                         <div class="empty-action">
                             <a href="#" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalTambahNilai">
                                 <i class="ti ti-plus"></i>

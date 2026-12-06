@@ -70,6 +70,29 @@ class ManualVerificationTimeRangeTest extends TestCase
         ]);
     }
 
+    public function test_rejects_mismatched_active_semester_without_returning_server_error(): void
+    {
+        $guru = Guru::create(['nama' => 'Guru Penguji', 'nip' => '12346']);
+        $user = User::factory()->create(['guru_id' => $guru->id]);
+        $kelas = Kelas::create(['nama_kelas' => 'X-B', 'kode_kelas' => 'XB', 'tingkat_kelas' => 'X']);
+        TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
+        $otherYear = TahunAjaran::create(['nama_tahun' => '2025/2026', 'is_active' => false]);
+        Semester::create([
+            'tahun_ajaran_id' => $otherYear->id,
+            'nama_semester' => 'Ganjil',
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($user)->postJson(route('absensi.verification.manual.save'), [
+            'kelas_id' => $kelas->id,
+            'tanggal' => '2026-08-24',
+            'verifikasi_manual_aktif' => 1,
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertDatabaseCount('absensi_kelas', 0);
+    }
+
     public function test_load_verification_state_returns_manual_time_range(): void
     {
         $guru = Guru::create(['nama' => 'Guru Penguji', 'nip' => '12345']);

@@ -27,10 +27,11 @@ class FormativeAssessmentTitleUpdateTest extends TestCase
         $kelas = Kelas::create(['nama_kelas' => 'Kelas Uji']);
         $mapel = MataPelajaran::create(['nama_mapel' => 'Mapel Uji']);
         $siswa = Siswa::create(['nama' => 'Siswa Uji', 'kelas_id' => $kelas->id]);
-        $tahunAjaran = TahunAjaran::create(['nama_tahun' => '2026/2027']);
+        $tahunAjaran = TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
         $semester = Semester::create([
             'tahun_ajaran_id' => $tahunAjaran->id,
             'nama_semester' => 'Ganjil',
+            'is_active' => true,
         ]);
         $rencana = RencanaPembelajaran::create([
             'guru_id' => $guru->id,
