@@ -440,6 +440,7 @@ class SemesterScopedLegacyReportsTest extends TestCase
         $semester = Semester::create([
             'tahun_ajaran_id' => $year->id,
             'nama_semester' => $semesterName,
+            'tanggal_mulai' => $active ? now()->subMonths(3)->toDateString() : null,
             'is_active' => $active,
         ]);
 
