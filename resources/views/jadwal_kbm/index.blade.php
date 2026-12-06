@@ -16,8 +16,8 @@
                         <form action="{{ route('jadwal-kbm.destroy-all') }}" method="POST" class="d-inline">
                             @csrf
                             @method('DELETE')
-                            <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Apakah Anda yakin ingin menghapus semua jadwal KBM?')">
-                                <i class="ti ti-trash me-1"></i>Hapus Semua Jadwal
+                            <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Apakah Anda yakin ingin menghapus jadwal KBM semester aktif? Jadwal semester lain tetap tersimpan.')">
+                                <i class="ti ti-trash me-1"></i>Hapus Jadwal Semester Aktif
                             </button>
                         </form>
                     </div>

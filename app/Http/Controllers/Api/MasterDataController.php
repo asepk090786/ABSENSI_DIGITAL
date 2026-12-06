@@ -133,7 +133,14 @@ class MasterDataController extends Controller
         }
         $users = $usersQuery->orderBy('name')->get();
 
-        $extracurriculars = Ekstrakurikuler::with('guru:id,nama,nip')
+        $extracurriculars = Ekstrakurikuler::with([
+            'guru:id,nama,nip',
+            'anggota' => fn ($query) => $query
+                ->where('status_pendaftaran', 'diterima')
+                ->whereHas('siswa', fn ($students) => $students->where('status_aktif', true))
+                ->with('siswa:id,nis,nisn')
+                ->orderBy('id'),
+        ])
             ->orderBy('nama')
             ->get();
 
@@ -172,6 +179,14 @@ class MasterDataController extends Controller
                     'nama' => $item->guru->nama,
                     'nip' => $item->guru->nip,
                 ] : null,
+                'anggota' => $item->anggota->map(fn ($member) => [
+                    'id' => $member->id,
+                    'siswa' => $member->siswa ? [
+                        'id' => $member->siswa->id,
+                        'nis' => $member->siswa->nis,
+                        'nisn' => $member->siswa->nisn,
+                    ] : null,
+                ])->values(),
             ])->values(),
             'kelas' => $classes->map(fn (Kelas $kelas) => [
                 'id' => $kelas->id,

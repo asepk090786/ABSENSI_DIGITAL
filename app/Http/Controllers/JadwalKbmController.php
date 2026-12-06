@@ -60,6 +60,39 @@ class JadwalKbmController extends Controller
         return ! $sekolah->shouldShowJadwalForUser($user);
     }
 
+    private function scopeToActiveSemester($query, $tahunAjaran, $semester)
+    {
+        if (
+            ! $tahunAjaran
+            || ! $semester
+            || (int) $semester->tahun_ajaran_id !== (int) $tahunAjaran->id
+        ) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query
+            ->where('tahun_ajaran_id', $tahunAjaran->id)
+            ->where('semester_id', $semester->id);
+    }
+
+    private function activeSemesterForYear($tahunAjaran)
+    {
+        return $tahunAjaran
+            ? Semester::where('tahun_ajaran_id', $tahunAjaran->id)->where('is_active', true)->first()
+            : null;
+    }
+
+    private function isScheduleInActiveSemester(JadwalKbm $jadwal): bool
+    {
+        $tahunAjaran = TahunAjaran::where('is_active', true)->first();
+        $semester = $this->activeSemesterForYear($tahunAjaran);
+
+        return $tahunAjaran
+            && $semester
+            && (int) $jadwal->tahun_ajaran_id === (int) $tahunAjaran->id
+            && (int) $jadwal->semester_id === (int) $semester->id;
+    }
+
     /**
      * Display jadwal KBM index
      */
@@ -106,18 +139,11 @@ class JadwalKbmController extends Controller
         });
         $jamBelajarList = JamBelajar::orderByDay()->get();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         // Get existing jadwal for this kelas
-        // If no active tahun ajaran/semester, get the latest ones instead
         $query = JadwalKbm::where('kelas_id', $kelasId);
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $existingJadwal = $query
             ->with(['guru', 'mataPelajaran', 'jamBelajar'])
@@ -155,17 +181,11 @@ class JadwalKbmController extends Controller
         $kelas = Kelas::findOrFail($kelasId);
         $sekolah = \App\Models\Sekolah::first();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         // Get existing jadwal for this kelas
         $query = JadwalKbm::where('kelas_id', $kelasId);
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalSorted = $query
             ->with(['guru', 'mataPelajaran', 'jamBelajar'])
@@ -207,17 +227,11 @@ class JadwalKbmController extends Controller
         $kelas = Kelas::findOrFail($kelasId);
         $sekolah = \App\Models\Sekolah::first();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         // Get existing jadwal for this kelas
         $query = JadwalKbm::where('kelas_id', $kelasId);
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalSorted = $query
             ->with(['guru', 'mataPelajaran', 'jamBelajar'])
@@ -308,16 +322,10 @@ class JadwalKbmController extends Controller
         $guru = Guru::findOrFail($guruId);
         $sekolah = \App\Models\Sekolah::first();
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         $query = JadwalKbm::where('guru_id', $guruId);
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalGuru = $query
             ->with(['kelas', 'mataPelajaran', 'jamBelajar'])
@@ -390,16 +398,10 @@ class JadwalKbmController extends Controller
         }
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         $query = JadwalKbm::where('guru_id', $guru->id);
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalGuru = $query
             ->with(['kelas', 'mataPelajaran', 'jamBelajar'])
@@ -436,15 +438,10 @@ class JadwalKbmController extends Controller
         }
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
 
         $query = JadwalKbm::where('kelas_id', $kelas->id);
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
 
         $jadwalKelas = $query
             ->with(['guru', 'mataPelajaran', 'jamBelajar'])
@@ -467,16 +464,10 @@ class JadwalKbmController extends Controller
             return view('jadwal_kbm.keseluruhan_maintenance', compact('sekolah'));
         }
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         $query = JadwalKbm::query();
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalKeseluruhan = $query
             ->with(['kelas', 'guru', 'mataPelajaran', 'jamBelajar'])
@@ -530,17 +521,10 @@ class JadwalKbmController extends Controller
         ] ?? \Carbon\Carbon::now()->format('l');
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
 
         $query = JadwalKbm::query();
-
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
-
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         $query->where('hari', $hariIni);
 
         $jadwalKeseluruhan = $query
@@ -584,16 +568,10 @@ class JadwalKbmController extends Controller
     {
         $paperSize = 'a4';
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         $query = JadwalKbm::query();
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalKeseluruhan = $query
             ->with(['kelas', 'guru', 'mataPelajaran', 'jamBelajar'])
@@ -652,16 +630,10 @@ class JadwalKbmController extends Controller
     {
         $paperSize = $request->get('paper_size', 'a4');
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $this->activeSemesterForYear($tahunAjaranAktif);
         
         $query = JadwalKbm::query();
-        
-        if ($tahunAjaranAktif) {
-            $query->where('tahun_ajaran_id', $tahunAjaranAktif->id);
-        }
-        if ($semesterAktif) {
-            $query->where('semester_id', $semesterAktif->id);
-        }
+        $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif);
         
         $jadwalKeseluruhan = $query
             ->with(['kelas', 'guru', 'mataPelajaran', 'jamBelajar'])
@@ -752,7 +724,13 @@ class JadwalKbmController extends Controller
         }
 
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $tahunAjaranAktif
+            ? Semester::where('tahun_ajaran_id', $tahunAjaranAktif->id)->where('is_active', true)->first()
+            : null;
+
+        if (! $tahunAjaranAktif || ! $semesterAktif) {
+            return back()->with('error', 'Tahun ajaran dan semester aktif harus tersedia sebelum jadwal disimpan.');
+        }
         
         // Get kelas info for validation
         $kelas = Kelas::findOrFail($validated['kelas_id']);
@@ -852,6 +830,7 @@ class JadwalKbmController extends Controller
         ]);
 
         $jadwal = JadwalKbm::findOrFail($id);
+        abort_unless($this->isScheduleInActiveSemester($jadwal), 404);
         
         // Validate tugas guru
         $kelas = $jadwal->kelas;
@@ -890,6 +869,7 @@ class JadwalKbmController extends Controller
         }
 
         $jadwal = JadwalKbm::findOrFail($id);
+        abort_unless($this->isScheduleInActiveSemester($jadwal), 404);
         $jadwal->delete();
 
         return response()->json(['success' => true, 'message' => 'Jadwal berhasil dihapus']);
@@ -906,11 +886,12 @@ class JadwalKbmController extends Controller
                 return response()->json(['error' => 'Jadwal sedang dinonaktifkan oleh administrator.'], 403);
             }
             $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-            $semesterAktif = Semester::where('is_active', true)->first();
+            $semesterAktif = $tahunAjaranAktif
+                ? Semester::where('tahun_ajaran_id', $tahunAjaranAktif->id)->where('is_active', true)->first()
+                : null;
             
-            $jadwal = JadwalKbm::where('kelas_id', $kelasId)
-                ->where('tahun_ajaran_id', optional($tahunAjaranAktif)->id)
-                ->where('semester_id', optional($semesterAktif)->id)
+            $query = JadwalKbm::where('kelas_id', $kelasId);
+            $jadwal = $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif)
                 ->with(['guru', 'mataPelajaran', 'jamBelajar'])
                 ->orderBySchedule()
                 ->get();
@@ -946,13 +927,14 @@ class JadwalKbmController extends Controller
     public function checkKonflikGuru(Request $request)
     {
         $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
-        $semesterAktif = Semester::where('is_active', true)->first();
+        $semesterAktif = $tahunAjaranAktif
+            ? Semester::where('tahun_ajaran_id', $tahunAjaranAktif->id)->where('is_active', true)->first()
+            : null;
 
-        $konflik = JadwalKbm::where('guru_id', $request->guru_id)
+        $query = JadwalKbm::where('guru_id', $request->guru_id)
             ->where('hari', $request->hari)
-            ->where('jam_ke', $request->jam_ke)
-            ->where('tahun_ajaran_id', optional($tahunAjaranAktif)->id)
-            ->where('semester_id', optional($semesterAktif)->id)
+            ->where('jam_ke', $request->jam_ke);
+        $konflik = $this->scopeToActiveSemester($query, $tahunAjaranAktif, $semesterAktif)
             ->when($request->kelas_id, function($query, $kelasId) {
                 return $query->where('kelas_id', '!=', $kelasId);
             })
@@ -974,15 +956,25 @@ class JadwalKbmController extends Controller
             return $redirect;
         }
 
-        try {
-            DB::statement('SET FOREIGN_KEY_CHECKS=0');
-            DB::table('jadwal_kbm')->truncate();
-            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        $tahunAjaranAktif = TahunAjaran::where('is_active', true)->first();
+        $semesterAktif = $tahunAjaranAktif
+            ? Semester::where('tahun_ajaran_id', $tahunAjaranAktif->id)->where('is_active', true)->first()
+            : null;
 
-            return redirect()->route('jadwal_kbm.index')
-                ->with('success', 'Semua jadwal KBM berhasil dihapus');
+        if (! $tahunAjaranAktif || ! $semesterAktif) {
+            return redirect()->route('jadwal-kbm.index')
+                ->with('error', 'Tidak ada semester aktif; jadwal tidak dihapus.');
+        }
+
+        try {
+            JadwalKbm::where('tahun_ajaran_id', $tahunAjaranAktif->id)
+                ->where('semester_id', $semesterAktif->id)
+                ->delete();
+
+            return redirect()->route('jadwal-kbm.index')
+                ->with('success', 'Jadwal KBM semester aktif berhasil dihapus');
         } catch (\Exception $e) {
-            return redirect()->route('jadwal_kbm.index')
+            return redirect()->route('jadwal-kbm.index')
                 ->with('error', 'Gagal menghapus jadwal: ' . $e->getMessage());
         }
     }

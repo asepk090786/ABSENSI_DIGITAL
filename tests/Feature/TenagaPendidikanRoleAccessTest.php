@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Role;
+use App\Models\Semester;
 use App\Models\TenagaPendidikan;
+use App\Models\TahunAjaran;
 use App\Models\TugasTambahan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -229,6 +231,13 @@ class TenagaPendidikanRoleAccessTest extends TestCase
 
     public function test_kepala_tata_usaha_has_admin_access_without_attendance_audit_and_can_lock_attendance(): void
     {
+        $tahunAjaran = TahunAjaran::create(['nama_tahun' => '2026/2027', 'is_active' => true]);
+        Semester::create([
+            'tahun_ajaran_id' => $tahunAjaran->id,
+            'nama_semester' => 'Ganjil',
+            'is_active' => true,
+        ]);
+
         $role = Role::firstOrCreate(['role_name' => 'Kepala Tata Usaha']);
         $record = TenagaPendidikan::create([
             'nama' => 'Kepala TU Absensi',
