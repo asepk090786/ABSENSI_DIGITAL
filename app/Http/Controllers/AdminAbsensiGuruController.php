@@ -70,6 +70,10 @@ class AdminAbsensiGuruController extends Controller
         // Ambil tahun dan semester aktif
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
+        if (! $tahun || ! $semester || (int) $semester->tahun_ajaran_id !== (int) $tahun->id) {
+            $tahun = null;
+            $semester = null;
+        }
 
         // Siapkan indikator agenda untuk setiap jadwal guru pada tanggal absensi.
         $hariMap = [
@@ -119,6 +123,12 @@ class AdminAbsensiGuruController extends Controller
             $absensiQuery->with(['logs', 'pencatat']);
         }
         $absensiHariIni = $absensiQuery->get()->keyBy('guru_id');
+        $isHistoricalDate = $tahun && $semester
+            ? $absensiHariIni->contains(function ($absensi) use ($tahun, $semester) {
+                return (int) $absensi->tahun_ajaran_id !== (int) $tahun->id
+                    || (int) $absensi->semester_id !== (int) $semester->id;
+            })
+            : $absensiHariIni->isNotEmpty();
         $absensiLocks = DB::table('absensi_guru_locks')
             ->whereDate('tanggal', $tanggal)
             ->get()
@@ -176,6 +186,7 @@ class AdminAbsensiGuruController extends Controller
             'piketPastDateBlocked',
             'canVerifyPengajuan',
             'pengajuanByGuru'
+            ,'isHistoricalDate'
         ));
     }
 
@@ -278,6 +289,7 @@ class AdminAbsensiGuruController extends Controller
         }
 
         $this->ensurePiketCanChangeAttendance($request, [$validated['guru_id']], $tanggalAbsensi[0]);
+        $this->ensureActiveAbsensiGuruContext($validated['tanggal']);
         $this->validateEvidenceStatus($request, $validated['status']);
 
         $evidenceMissing = false;
@@ -399,6 +411,7 @@ class AdminAbsensiGuruController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
         $this->ensurePiketCanChangeAttendance($request, $guruIds, $validated['tanggal']);
+        $this->ensureActiveAbsensiGuruContext($validated['tanggal']);
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
@@ -457,6 +470,7 @@ class AdminAbsensiGuruController extends Controller
             'tanggal' => 'required|date',
         ]);
         $this->ensurePiketCanUseAttendanceDate($request, $validated['tanggal']);
+        $this->ensureActiveAbsensiGuruContext($validated['tanggal']);
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
@@ -521,6 +535,7 @@ class AdminAbsensiGuruController extends Controller
         ]);
 
         $this->ensurePiketCanChangeAttendance($request, [$validated['guru_id']], $validated['tanggal']);
+        $this->ensureActiveAbsensiGuruContext($validated['tanggal']);
 
         try {
             $absensi = AbsensiGuru::where('guru_id', $validated['guru_id'])
@@ -756,6 +771,16 @@ class AdminAbsensiGuruController extends Controller
         $existing = AbsensiGuru::where('guru_id', $keys['guru_id'])
             ->whereDate('tanggal', $keys['tanggal'])
             ->first();
+        [$tahun, $semester] = $this->activeAbsensiGuruContext();
+        if (
+            $existing
+            && (
+                (int) $existing->tahun_ajaran_id !== (int) $tahun->id
+                || (int) $existing->semester_id !== (int) $semester->id
+            )
+        ) {
+            abort(422, 'Absensi Guru periode lama bersifat hanya-baca.');
+        }
         $oldStatus = $existing?->status;
         $oldKeterangan = $existing?->keterangan;
         $removedEvidencePath = null;
@@ -818,6 +843,37 @@ class AdminAbsensiGuruController extends Controller
         ) {
             abort(403, 'Pengaturan Admin memblokir perubahan absensi Guru Piket untuk tanggal yang sudah terlewat.');
         }
+    }
+
+    private function ensureActiveAbsensiGuruContext(string $tanggal): void
+    {
+        [$tahun, $semester] = $this->activeAbsensiGuruContext();
+        $existing = AbsensiGuru::whereDate('tanggal', $tanggal)->get();
+
+        abort_if(
+            $existing->contains(function ($absensi) use ($tahun, $semester) {
+                return (int) $absensi->tahun_ajaran_id !== (int) $tahun->id
+                    || (int) $absensi->semester_id !== (int) $semester->id;
+            }),
+            422,
+            'Absensi Guru periode lama bersifat hanya-baca.'
+        );
+    }
+
+    private function activeAbsensiGuruContext(): array
+    {
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = DB::table('semester')->where('is_active', 1)->first();
+
+        abort_unless(
+            $tahun
+            && $semester
+            && (int) $semester->tahun_ajaran_id === (int) $tahun->id,
+            422,
+            'Pasangan tahun ajaran dan semester aktif tidak cocok.'
+        );
+
+        return [$tahun, $semester];
     }
 
     private function lockedGuruIds(iterable $guruIds, string $tanggal)

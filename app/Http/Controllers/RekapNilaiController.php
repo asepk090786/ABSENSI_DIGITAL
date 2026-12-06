@@ -12,6 +12,28 @@ use Illuminate\Support\Facades\DB;
 
 class RekapNilaiController extends Controller
 {
+    private function activeSemesterForYear(?TahunAjaran $tahunAjaran): ?Semester
+    {
+        return $tahunAjaran
+            ? Semester::where('tahun_ajaran_id', $tahunAjaran->id)->where('is_active', true)->first()
+            : null;
+    }
+
+    private function scopeToActiveAcademicPeriod($query, ?TahunAjaran $tahunAjaran, ?Semester $semester, string $table)
+    {
+        if (
+            ! $tahunAjaran
+            || ! $semester
+            || (int) $semester->tahun_ajaran_id !== (int) $tahunAjaran->id
+        ) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query
+            ->where($table . '.tahun_ajaran_id', $tahunAjaran->id)
+            ->where($table . '.semester_id', $semester->id);
+    }
+
     private function assessmentGroupKey(object $record): string
     {
         if ($record->assessment_uuid) {
@@ -67,7 +89,7 @@ class RekapNilaiController extends Controller
         
         // Get active tahun ajaran and semester
         $tahunAjaranActive = TahunAjaran::where('is_active', true)->first();
-        $semesterActive = Semester::where('is_active', true)->first();
+        $semesterActive = $this->activeSemesterForYear($tahunAjaranActive);
         
         // Get filter parameters
         $kelasId = $request->get('kelas_id');
@@ -101,14 +123,7 @@ class RekapNilaiController extends Controller
                 $kelasQuery = DB::table('jadwal_kbm')
                     ->join('kelas', 'jadwal_kbm.kelas_id', '=', 'kelas.id')
                     ->where('jadwal_kbm.guru_id', $guru->id);
-
-                if ($tahunAjaranActive) {
-                    $kelasQuery->where('jadwal_kbm.tahun_ajaran_id', $tahunAjaranActive->id);
-                }
-
-                if ($semesterActive) {
-                    $kelasQuery->where('jadwal_kbm.semester_id', $semesterActive->id);
-                }
+                $this->scopeToActiveAcademicPeriod($kelasQuery, $tahunAjaranActive, $semesterActive, 'jadwal_kbm');
 
                 $kelasOptions = $kelasQuery
                     ->select('kelas.id', 'kelas.nama_kelas', 'kelas.tingkat_kelas')
@@ -131,14 +146,7 @@ class RekapNilaiController extends Controller
         } elseif ($isAdminOrKepala) {
             $kelasQuery = DB::table('jadwal_kbm')
                 ->join('kelas', 'jadwal_kbm.kelas_id', '=', 'kelas.id');
-
-            if ($tahunAjaranActive) {
-                $kelasQuery->where('jadwal_kbm.tahun_ajaran_id', $tahunAjaranActive->id);
-            }
-
-            if ($semesterActive) {
-                $kelasQuery->where('jadwal_kbm.semester_id', $semesterActive->id);
-            }
+            $this->scopeToActiveAcademicPeriod($kelasQuery, $tahunAjaranActive, $semesterActive, 'jadwal_kbm');
 
             $kelasOptions = $kelasQuery
                 ->select('kelas.id', 'kelas.nama_kelas', 'kelas.tingkat_kelas')
@@ -151,14 +159,7 @@ class RekapNilaiController extends Controller
                 $kelasDariNilaiQuery = DB::table('nilai_harian')
                     ->join('kelas', 'nilai_harian.kelas_id', '=', 'kelas.id')
                     ->whereNotNull('nilai_harian.nilai');
-
-                if ($tahunAjaranActive) {
-                    $kelasDariNilaiQuery->where('nilai_harian.tahun_ajaran_id', $tahunAjaranActive->id);
-                }
-
-                if ($semesterActive) {
-                    $kelasDariNilaiQuery->where('nilai_harian.semester_id', $semesterActive->id);
-                }
+                $this->scopeToActiveAcademicPeriod($kelasDariNilaiQuery, $tahunAjaranActive, $semesterActive, 'nilai_harian');
 
                 $kelasOptions = $kelasDariNilaiQuery
                     ->select('kelas.id', 'kelas.nama_kelas', 'kelas.tingkat_kelas')
@@ -175,14 +176,7 @@ class RekapNilaiController extends Controller
             $query = DB::table('jadwal_kbm')
                 ->join('mata_pelajaran', 'jadwal_kbm.mata_pelajaran_id', '=', 'mata_pelajaran.id')
                 ->where('jadwal_kbm.guru_id', $guru->id);
-
-            if ($tahunAjaranActive) {
-                $query->where('jadwal_kbm.tahun_ajaran_id', $tahunAjaranActive->id);
-            }
-
-            if ($semesterActive) {
-                $query->where('jadwal_kbm.semester_id', $semesterActive->id);
-            }
+            $this->scopeToActiveAcademicPeriod($query, $tahunAjaranActive, $semesterActive, 'jadwal_kbm');
             
             if ($kelasId) {
                 $query->where('jadwal_kbm.kelas_id', $kelasId);
@@ -197,14 +191,7 @@ class RekapNilaiController extends Controller
                 ->join('mata_pelajaran', 'nilai_harian.mapel_id', '=', 'mata_pelajaran.id')
                 ->where('nilai_harian.kelas_id', $kelasId)
                 ->whereNotNull('nilai_harian.mapel_id');
-
-            if ($tahunAjaranActive) {
-                $query->where('nilai_harian.tahun_ajaran_id', $tahunAjaranActive->id);
-            }
-
-            if ($semesterActive) {
-                $query->where('nilai_harian.semester_id', $semesterActive->id);
-            }
+            $this->scopeToActiveAcademicPeriod($query, $tahunAjaranActive, $semesterActive, 'nilai_harian');
 
             $mapelOptions = $query->select('mata_pelajaran.id', 'mata_pelajaran.nama_mapel')
                 ->distinct()
@@ -213,14 +200,7 @@ class RekapNilaiController extends Controller
         } elseif ($isAdminOrKepala) {
             $query = DB::table('jadwal_kbm')
                 ->join('mata_pelajaran', 'jadwal_kbm.mata_pelajaran_id', '=', 'mata_pelajaran.id');
-
-            if ($tahunAjaranActive) {
-                $query->where('jadwal_kbm.tahun_ajaran_id', $tahunAjaranActive->id);
-            }
-
-            if ($semesterActive) {
-                $query->where('jadwal_kbm.semester_id', $semesterActive->id);
-            }
+            $this->scopeToActiveAcademicPeriod($query, $tahunAjaranActive, $semesterActive, 'jadwal_kbm');
 
             if ($kelasId) {
                 $query->where('jadwal_kbm.kelas_id', $kelasId);
@@ -235,14 +215,7 @@ class RekapNilaiController extends Controller
                 $mapelDariNilaiQuery = DB::table('nilai_harian')
                     ->join('mata_pelajaran', 'nilai_harian.mapel_id', '=', 'mata_pelajaran.id')
                     ->whereNotNull('nilai_harian.nilai');
-
-                if ($tahunAjaranActive) {
-                    $mapelDariNilaiQuery->where('nilai_harian.tahun_ajaran_id', $tahunAjaranActive->id);
-                }
-
-                if ($semesterActive) {
-                    $mapelDariNilaiQuery->where('nilai_harian.semester_id', $semesterActive->id);
-                }
+                $this->scopeToActiveAcademicPeriod($mapelDariNilaiQuery, $tahunAjaranActive, $semesterActive, 'nilai_harian');
 
                 if ($kelasId) {
                     $mapelDariNilaiQuery->where('nilai_harian.kelas_id', $kelasId);
@@ -290,19 +263,9 @@ class RekapNilaiController extends Controller
                 ->where('nilai_harian.mapel_id', $mapelId)
                 ->when($user && $user->guru_id && ! $user->hasAnyRole(['Admin', 'Kepala Sekolah', 'Pengawas Pembina', 'Wakil Kepala Sekolah']), function ($q) use ($user) {
                     $q->where('nilai_harian.guru_id', $user->guru_id);
-                })
-                ->when($tahunAjaranActive, function ($q) use ($tahunAjaranActive) {
-                    $q->where(function ($w) use ($tahunAjaranActive) {
-                        $w->where('nilai_harian.tahun_ajaran_id', $tahunAjaranActive->id)
-                            ->orWhereNull('nilai_harian.tahun_ajaran_id');
-                    });
-                })
-                ->when($semesterActive, function ($q) use ($semesterActive) {
-                    $q->where(function ($w) use ($semesterActive) {
-                        $w->where('nilai_harian.semester_id', $semesterActive->id)
-                            ->orWhereNull('nilai_harian.semester_id');
-                    });
-                })
+                });
+            $this->scopeToActiveAcademicPeriod($nilaiQuery, $tahunAjaranActive, $semesterActive, 'nilai_harian');
+            $nilaiQuery
                 ->when($komponenId, function ($q) use ($komponenId) {
                     $q->where('nilai_harian.komponen_id', $komponenId);
                 });
@@ -429,7 +392,7 @@ class RekapNilaiController extends Controller
         $user = auth()->user();
         $guru = $user ? $user->guru : null;
         $tahunAjaranActive = TahunAjaran::where('is_active', true)->first();
-        $semesterActive = Semester::where('is_active', true)->first();
+        $semesterActive = $this->activeSemesterForYear($tahunAjaranActive);
         $canSeeAll = $user && $user->hasAnyRole(['Admin', 'Kepala Sekolah', 'Wakil Kepala Sekolah', 'Pengawas Pembina']);
 
         $selectedKelas = Kelas::find($kelasId);
@@ -441,20 +404,9 @@ class RekapNilaiController extends Controller
             ->where('nilai_harian.mapel_id', $mapelId)
             ->when($user && $user->guru_id && ! $canSeeAll, function ($q) use ($user) {
                 $q->where('nilai_harian.guru_id', $user->guru_id);
-            })
-            ->when($tahunAjaranActive, function ($q) use ($tahunAjaranActive) {
-                $q->where(function ($w) use ($tahunAjaranActive) {
-                    $w->where('nilai_harian.tahun_ajaran_id', $tahunAjaranActive->id)
-                        ->orWhereNull('nilai_harian.tahun_ajaran_id');
-                });
-            })
-            ->when($semesterActive, function ($q) use ($semesterActive) {
-                $q->where(function ($w) use ($semesterActive) {
-                    $w->where('nilai_harian.semester_id', $semesterActive->id)
-                        ->orWhereNull('nilai_harian.semester_id');
-                });
-            })
-            ->when($komponenId, function ($q) use ($komponenId) {
+            });
+        $this->scopeToActiveAcademicPeriod($nilaiQuery, $tahunAjaranActive, $semesterActive, 'nilai_harian');
+        $nilaiQuery->when($komponenId, function ($q) use ($komponenId) {
                 $q->where('nilai_harian.komponen_id', $komponenId);
             });
         $assessmentCountsByComponent = $this->assessmentCountsByComponent($nilaiQuery);

@@ -20,7 +20,41 @@
         $isSiswaWithoutClassPosition = auth()->user()->hasRole('Siswa') && ! auth()->user()->hasClassPosition();
     @endphp
 
-        @if($kelasQuickAccess->isNotEmpty() && !($isGuruPiket ?? false))
+    @if(($semester ?? false) || (auth()->user()->hasRole('Admin') && ($semesterOptions ?? collect())->isNotEmpty()))
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <div class="small text-muted">Konteks data Absensi</div>
+                <strong>
+                    @if($semester ?? false)
+                        {{ $semester->tahunAjaran->nama_tahun ?? 'Tahun ajaran' }} — {{ $semester->nama_semester }}
+                    @else
+                        Belum ada semester aktif
+                    @endif
+                </strong>
+                @if(auth()->user()->hasRole('Admin') && !($canWriteSemester ?? false))
+                    <div class="small text-warning">Mode riwayat — hanya dapat dilihat</div>
+                @endif
+            </div>
+            @if(auth()->user()->hasRole('Admin'))
+                <form method="POST" action="{{ route('absensi.semester.select') }}" class="d-flex flex-wrap gap-2 align-items-center">
+                    @csrf
+                    <select name="semester_id" class="form-select form-select-sm" aria-label="Pilih semester Absensi">
+                        <option value="">Gunakan semester aktif</option>
+                        @foreach($semesterOptions as $semesterOption)
+                            <option value="{{ $semesterOption->id }}" @selected(($semester?->id ?? null) === $semesterOption->id)>
+                                {{ $semesterOption->tahunAjaran->nama_tahun ?? 'Tahun ajaran' }} — {{ $semesterOption->nama_semester }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="btn btn-outline-primary btn-sm">Terapkan</button>
+                </form>
+            @endif
+        </div>
+    </div>
+    @endif
+
+        @if(($canWriteSemester ?? false) && $kelasQuickAccess->isNotEmpty() && !($isGuruPiket ?? false))
     
     <div class="row mb-4">
         <div class="col-12">
@@ -170,11 +204,13 @@
                                 <i class="ti ti-search me-1"></i>Tampilkan
                             </button>
                         </div>
+                        @if($canWriteSemester ?? false)
                         <div class="col-auto">
                             <a href="{{ route('absensi.bk-monitoring.export', ['tanggal' => ($selectedTanggal ?? now()->format('Y-m-d'))]) }}" class="btn btn-success">
                                 <i class="ti ti-file-export me-1"></i>Export Excel
                             </a>
                         </div>
+                        @endif
                     </form>
 
                     @php
@@ -302,7 +338,7 @@
                                 <i class="ti ti-search me-1"></i>Tampilkan
                             </button>
                         </div>
-                        @if($canPrintExport ?? false)
+                        @if(($canWriteSemester ?? false) && ($canPrintExport ?? false))
                         <div class="col-auto">
                             <a href="{{ route('absensi.laporan-siswa.print', ['tanggal' => $selectedTanggal ?? now()->format('Y-m-d'), 'kelas_id' => $filterKelasId, 'guru_id' => $filterGuruId]) }}" class="btn btn-outline-secondary" target="_blank">
                                 <i class="ti ti-file-text me-1"></i>Cetak PDF
@@ -314,14 +350,14 @@
                             </a>
                         </div>
                         @endif
-                        @unless($isSiswaWithoutClassPosition)
+                        @if(($canWriteSemester ?? false) && ! $isSiswaWithoutClassPosition)
                         <div class="col-auto">
                             <a href="{{ route('absensi.create') }}" class="btn btn-success">
                                 <i class="ti ti-plus me-1"></i>Tambah Absensi
                             </a>
                         </div>
-                        @endunless
-                        @if($isAdminOrKepala)
+                        @endif
+                        @if($isAdminOrKepala && ($canWriteSemester ?? false))
                         <div class="col-auto">
                             <a href="{{ route('absensi.generate.form') }}" class="btn btn-primary">
                                 <i class="ti ti-bolt me-1"></i>Generate Absensi
@@ -330,7 +366,7 @@
                         @endif
                     </form>
 
-                    @if($isAdminOrKepala)
+                    @if($isAdminOrKepala && ($canWriteSemester ?? false))
                     <form method="POST" action="{{ route('absensi.destroy-by-date') }}" class="row g-2 align-items-end mb-2" onsubmit="return confirm('Yakin ingin menghapus semua data absensi pada tanggal yang dipilih? Tindakan ini tidak dapat dibatalkan.');">
                         @csrf
                         @method('DELETE')
@@ -406,7 +442,11 @@
                                             <td><span class="badge bg-secondary">{{ $rekap->total_data_siswa }}</span></td>
                                             <td>
                                                 @if($isGuruPiket || $isAdminOrKepala)
-                                                    <a href="{{ route('absensi.create', ['kelas_id' => $rekap->kelas->id, 'tanggal' => $selectedTanggal ?? now()->format('Y-m-d')]) }}" class="btn btn-sm btn-outline-primary">Edit Absensi</a>
+                                                    @if($canWriteSemester ?? false)
+                                                        <a href="{{ route('absensi.create', ['kelas_id' => $rekap->kelas->id, 'tanggal' => $selectedTanggal ?? now()->format('Y-m-d')]) }}" class="btn btn-sm btn-outline-primary">Edit Absensi</a>
+                                                    @else
+                                                        <span class="text-muted">Hanya baca</span>
+                                                    @endif
                                                 @else
                                                     -
                                                 @endif
@@ -434,7 +474,7 @@
                             Data Absensi Kelas
                         @endif
                     </h3>
-                    @if($canPrintExport ?? false)
+                    @if(($canPrintExport ?? false) && ($canWriteSemester ?? false))
                         <div class="d-flex align-items-center">
                             <div class="d-flex align-items-center gap-2 me-3">
                                 <label class="mb-0">Periode:</label>
@@ -457,11 +497,11 @@
                                     <i class="ti ti-file-export me-1"></i> Export Excel Rekap
                                 </button>
 
-                                @unless($isSiswaWithoutClassPosition)
+                                @if(($canWriteSemester ?? false) && ! $isSiswaWithoutClassPosition)
                                 <a href="{{ route('absensi.create') }}" class="btn btn-primary btn-sm">
                                     <i class="ti ti-plus"></i> Tambah Absensi
                                 </a>
-                                @endunless
+                                @endif
                             </div>
                         </div>
                     @endif
@@ -575,21 +615,23 @@
                                                     <a href="{{ route('absensi.show', $item->id) }}" class="btn btn-sm btn-info btn-modern">
                                                         <i class="ti ti-eye"></i>
                                                     </a>
-                                                    <a href="{{ route('absensi.edit', $item->id) }}" class="btn btn-sm btn-warning">
-                                                        <i class="ti ti-edit"></i>
-                                                    </a>
-                                                    <form action="{{ route('absensi.destroy', $item->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Yakin ingin menghapus data ini?')">
-                                                        @csrf
-                                                        @method('DELETE')
-                                                        <button type="submit" class="btn btn-sm btn-danger">
-                                                            <i class="ti ti-trash"></i>
-                                                        </button>
-                                                    </form>
+                                                    @if($canWriteSemester ?? false)
+                                                        <a href="{{ route('absensi.edit', $item->id) }}" class="btn btn-sm btn-warning">
+                                                            <i class="ti ti-edit"></i>
+                                                        </a>
+                                                        <form action="{{ route('absensi.destroy', $item->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Yakin ingin menghapus data ini?')">
+                                                            @csrf
+                                                            @method('DELETE')
+                                                            <button type="submit" class="btn btn-sm btn-danger">
+                                                                <i class="ti ti-trash"></i>
+                                                            </button>
+                                                        </form>
+                                                    @endif
                                                 </div>
                                                 @endunless
                                             </td>
                                             <td>
-                                                @if($isGuruPiket || $isAdminOrKepala)
+                                                @if(($isGuruPiket || $isAdminOrKepala) && ($canWriteSemester ?? false))
                                                     <a href="{{ route('absensi.edit', $item->id) }}" class="btn btn-sm btn-outline-primary">Edit Absensi</a>
                                                 @else
                                                     -
