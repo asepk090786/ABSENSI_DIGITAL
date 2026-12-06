@@ -60,7 +60,7 @@ class NilaiAsesmenFormatifNavigationTest extends TestCase
 
         $this->assertStringContainsString('@if($showBackNavigation)', $indexView);
         $this->assertStringContainsString('Kembali', $indexView);
-        $this->assertStringContainsString('@unless($isSiswaWithoutClassPosition || $showBackNavigation)', $indexView);
+        $this->assertStringContainsString('@unless($isSiswaWithoutClassPosition || $showBackNavigation || !($canWriteSemester ?? false))', $indexView);
         $this->assertStringContainsString("'source' => 'asesmen-formatif'", $formativeView);
         $this->assertStringContainsString("'edit' => 1", $formativeView);
         $this->assertStringContainsString('$showBackNavigation = $isEditMode || $isFormativeSource || $showInputForm || $isViewMode;', $controller);
