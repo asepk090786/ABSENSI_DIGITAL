@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use App\Models\JenisPelanggaran;
 use App\Models\AbsensiSiswa;
 use App\Services\AttendanceChangeLog;
+use App\Services\SettingsManager;
 
 class PiketPelanggaranController extends Controller
 {
@@ -27,17 +28,17 @@ class PiketPelanggaranController extends Controller
             abort(403, 'Menu ini hanya untuk Guru Piket.');
         }
 
-        $tahunAjaranAktif = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semesterAktif = DB::table('semester')->where('is_active', 1)->first();
-
+        [$tahunAjaranAktif, $semesterAktif] = $this->activePiketSemesterContext();
+        if (
+            (bool) app(SettingsManager::class)->get('attendance.block_past_dates_for_guru_piket', false)
+            && Carbon::parse($validated['tanggal'])->startOfDay()->lt(Carbon::today())
+        ) {
+            abort(403, 'Pengaturan Admin memblokir input Guru Piket untuk tanggal yang sudah terlewat.');
+        }
         $kelasAktif = DB::table('jadwal_kbm as jk')
             ->join('kelas as k', 'jk.kelas_id', '=', 'k.id')
-            ->when($tahunAjaranAktif, function ($query) use ($tahunAjaranAktif) {
-                $query->where('jk.tahun_ajaran_id', $tahunAjaranAktif->id);
-            })
-            ->when($semesterAktif, function ($query) use ($semesterAktif) {
-                $query->where('jk.semester_id', $semesterAktif->id);
-            })
+            ->where('jk.tahun_ajaran_id', $tahunAjaranAktif->id)
+            ->where('jk.semester_id', $semesterAktif->id)
             ->select('k.id', 'k.nama_kelas')
             ->distinct()
             ->orderBy('k.nama_kelas')
@@ -60,6 +61,9 @@ class PiketPelanggaranController extends Controller
             $existingBySiswa = DB::table('pelanggaran_siswa')
                 ->where('kelas_id', $kelasId)
                 ->whereDate('tanggal', $selectedTanggal)
+                ->when($tahunAjaranAktif, fn ($query) => $query->where('tahun_ajaran_id', $tahunAjaranAktif->id))
+                ->when($semesterAktif, fn ($query) => $query->where('semester_id', $semesterAktif->id))
+                ->when(! $tahunAjaranAktif || ! $semesterAktif, fn ($query) => $query->whereRaw('1 = 0'))
                 ->get()
                 ->keyBy('siswa_id');
 
@@ -67,6 +71,9 @@ class PiketPelanggaranController extends Controller
                 ->join('absensi_kelas as ak', 'asi.absensi_kelas_id', '=', 'ak.id')
                 ->where('ak.kelas_id', $kelasId)
                 ->whereDate('ak.tanggal', $selectedTanggal)
+                ->when($tahunAjaranAktif, fn ($query) => $query->where('ak.tahun_ajaran_id', $tahunAjaranAktif->id))
+                ->when($semesterAktif, fn ($query) => $query->where('ak.semester_id', $semesterAktif->id))
+                ->when(! $tahunAjaranAktif || ! $semesterAktif, fn ($query) => $query->whereRaw('1 = 0'))
                 ->when($jamKeSatu, fn ($query) => $query->where('ak.jam_belajar_id', $jamKeSatu->id))
                 ->select('asi.siswa_id', 'asi.status', 'asi.keterangan')
                 ->get()
@@ -129,8 +136,7 @@ class PiketPelanggaranController extends Controller
             'keterangan.*' => 'nullable|string|max:255',
         ]);
 
-        $tahunAjaranAktif = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semesterAktif = DB::table('semester')->where('is_active', 1)->first();
+        [$tahunAjaranAktif, $semesterAktif] = $this->activePiketSemesterContext();
         $jamKeSatu = DB::table('jam_belajar')->orderBy('urutan')->first();
 
         $jamBelajarId = $jamKeSatu->id ?? DB::table('jam_belajar')->value('id');
@@ -142,6 +148,19 @@ class PiketPelanggaranController extends Controller
         $mulai = $jamMulai ? Carbon::parse($validated['tanggal'] . ' ' . $jamMulai) : null;
         $waktuInput = now();
         $lateMinutes = ($mulai && $waktuInput->greaterThan($mulai)) ? $mulai->diffInMinutes($waktuInput) : 0;
+        $historicalAbsensiExists = DB::table('absensi_kelas')
+            ->where('kelas_id', $validated['kelas_id'])
+            ->where('guru_id', $user->guru_id)
+            ->where('jam_belajar_id', $jamBelajarId)
+            ->whereDate('tanggal', $validated['tanggal'])
+            ->where(function ($query) use ($tahunAjaranAktif, $semesterAktif) {
+                $query->where('tahun_ajaran_id', '!=', $tahunAjaranAktif->id)
+                    ->orWhere('semester_id', '!=', $semesterAktif->id)
+                    ->orWhereNull('tahun_ajaran_id')
+                    ->orWhereNull('semester_id');
+            })
+            ->exists();
+        abort_if($historicalAbsensiExists, 422, 'Absensi periode lama bersifat hanya-baca.');
 
         $statusMap = [
             'hadir' => 'Hadir',
@@ -275,5 +294,21 @@ class PiketPelanggaranController extends Controller
             'kelas_id' => $validated['kelas_id'],
             'tanggal' => $validated['tanggal'],
         ])->with('success', 'Absensi dan pelanggaran siswa berhasil disimpan.');
+    }
+
+    private function activePiketSemesterContext(): array
+    {
+        $tahunAjaranAktif = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semesterAktif = DB::table('semester')->where('is_active', 1)->first();
+
+        abort_unless(
+            $tahunAjaranAktif
+            && $semesterAktif
+            && (int) $semesterAktif->tahun_ajaran_id === (int) $tahunAjaranAktif->id,
+            422,
+            'Pasangan tahun ajaran dan semester aktif tidak cocok.'
+        );
+
+        return [$tahunAjaranAktif, $semesterAktif];
     }
 }
