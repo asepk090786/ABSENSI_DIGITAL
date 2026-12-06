@@ -35,8 +35,19 @@ class AbsensiController extends Controller
 {
     public function index(Request $request)
     {
-        $tahun = DB::table('tahun_ajaran')->where('is_active',1)->first();
-        $semester = DB::table('semester')->where('is_active',1)->first();
+        [$tahunAktif, $semesterAktif] = $this->activeAbsensiSemesterContextForRead();
+        [$tahun, $semester] = $this->selectedAbsensiSemesterContext($request);
+        $semesterOptions = Semester::with('tahunAjaran')
+            ->whereHas('tahunAjaran')
+            ->orderByDesc('tahun_ajaran_id')
+            ->orderBy('id')
+            ->get();
+        $canWriteSemester = $tahunAktif
+            && $semesterAktif
+            && $tahun
+            && $semester
+            && (int) $tahunAktif->id === (int) $tahun->id
+            && (int) $semesterAktif->id === (int) $semester->id;
 
         $selectedTanggal = $request->get('tanggal');
         if (empty($selectedTanggal)) {
@@ -50,7 +61,37 @@ class AbsensiController extends Controller
 
         if (! $tahun || ! $semester) {
             $items = collect();
-            return view('absensi.index', compact('items'))
+            $kelasQuickAccess = collect();
+            $rekapPerKelas = collect();
+            $isGuruPiket = false;
+            $isGuruBk = false;
+            $siswaPerluPerhatian = collect();
+            $kelasList = collect();
+            $guruList = collect();
+            $isSiswaOfficer = false;
+            $canPrintExport = false;
+            $bkAttendanceStats = [];
+
+            return view('absensi.index', compact(
+                'items',
+                'kelasQuickAccess',
+                'rekapPerKelas',
+                'selectedTanggal',
+                'isGuruPiket',
+                'isGuruBk',
+                'siswaPerluPerhatian',
+                'kelasList',
+                'guruList',
+                'filterKelasId',
+                'filterGuruId',
+                'filterQuery',
+                'isSiswaOfficer',
+                'canPrintExport',
+                'bkAttendanceStats',
+                'semester',
+                'semesterOptions',
+                'canWriteSemester'
+            ))
                 ->withErrors('Tahun ajaran atau semester belum di-set aktif.');
         }
 
@@ -231,7 +272,51 @@ class AbsensiController extends Controller
 
         $canPrintExport = $isAdminOrKepala || $this->isGuruPiketUser(auth()->user()) || $isSiswaOfficer;
 
-        return view('absensi.index', compact('items', 'kelasQuickAccess', 'rekapPerKelas', 'selectedTanggal', 'isGuruPiket', 'isGuruBk', 'siswaPerluPerhatian', 'kelasList', 'guruList', 'filterKelasId', 'filterGuruId', 'filterQuery', 'isSiswaOfficer', 'canPrintExport', 'bkAttendanceStats'));
+        return view('absensi.index', compact('items', 'kelasQuickAccess', 'rekapPerKelas', 'selectedTanggal', 'isGuruPiket', 'isGuruBk', 'siswaPerluPerhatian', 'kelasList', 'guruList', 'filterKelasId', 'filterGuruId', 'filterQuery', 'isSiswaOfficer', 'canPrintExport', 'bkAttendanceStats', 'semester', 'semesterOptions', 'canWriteSemester'));
+    }
+
+    public function selectSemester(Request $request)
+    {
+        abort_unless($request->user()?->hasRole('Admin'), 403);
+
+        $validated = $request->validate([
+            'semester_id' => 'nullable|integer|exists:semester,id',
+        ]);
+
+        if (empty($validated['semester_id'])) {
+            $request->session()->forget('absensi_selected_semester_id');
+        } else {
+            $request->session()->put('absensi_selected_semester_id', (int) $validated['semester_id']);
+        }
+
+        return back()->with('success', 'Konteks semester Absensi diperbarui.');
+    }
+
+    private function activeAbsensiSemesterContextForRead(): array
+    {
+        $tahun = TahunAjaran::where('is_active', true)->first();
+        $semester = $tahun
+            ? Semester::where('tahun_ajaran_id', $tahun->id)->where('is_active', true)->first()
+            : null;
+
+        return [$tahun, $semester];
+    }
+
+    private function selectedAbsensiSemesterContext(Request $request): array
+    {
+        [$tahunAktif, $semesterAktif] = $this->activeAbsensiSemesterContextForRead();
+
+        if ($request->user()?->hasRole('Admin') && $request->session()->has('absensi_selected_semester_id')) {
+            $semesterTerpilih = Semester::with('tahunAjaran')->find($request->session()->get('absensi_selected_semester_id'));
+
+            if ($semesterTerpilih?->tahunAjaran) {
+                return [$semesterTerpilih->tahunAjaran, $semesterTerpilih];
+            }
+
+            $request->session()->forget('absensi_selected_semester_id');
+        }
+
+        return [$tahunAktif, $semesterAktif];
     }
 
     public function rekapKelas(Request $request)
@@ -479,12 +564,20 @@ class AbsensiController extends Controller
 
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
+        if (! $tahun || ! $semester || (int) $semester->tahun_ajaran_id !== (int) $tahun->id) {
+            $tahun = null;
+            $semester = null;
+        }
 
         $isAdminOrKepala = $user->hasAnyRole(['Admin', 'Kepala Sekolah']);
         $kelasId = $request->integer('kelas_id') ?: null;
         $bulan = $request->integer('bulan') ?: null;
         $tahunKalender = $request->integer('tahun') ?: null;
         $applyMonthlyScope = function ($query, string $kelasAlias = 'ak', string $classAlias = 'k') use ($tahun, $semester, $isAdminOrKepala, $user, $kelasId, $bulan, $tahunKalender) {
+            if (! $tahun || ! $semester) {
+                return $query->whereRaw('1 = 0');
+            }
+
             return $query
                 ->when($tahun, fn ($q) => $q->where($kelasAlias . '.tahun_ajaran_id', $tahun->id))
                 ->when($semester, fn ($q) => $q->where($kelasAlias . '.semester_id', $semester->id))
@@ -562,6 +655,7 @@ class AbsensiController extends Controller
 
         $kelasList = DB::table('kelas as k')
             ->join('absensi_kelas as ak', 'ak.kelas_id', '=', 'k.id')
+            ->when(! $tahun || ! $semester, fn ($q) => $q->whereRaw('1 = 0'))
             ->when($tahun, fn ($q) => $q->where('ak.tahun_ajaran_id', $tahun->id))
             ->when($semester, fn ($q) => $q->where('ak.semester_id', $semester->id))
             ->when(! $isAdminOrKepala && $user->guru_id, function ($q) use ($user) {
@@ -645,6 +739,13 @@ class AbsensiController extends Controller
         abort_unless($user, 403);
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
+        abort_unless(
+            $tahun
+            && $semester
+            && (int) $semester->tahun_ajaran_id === (int) $tahun->id,
+            422,
+            'Pasangan tahun ajaran dan semester aktif tidak cocok.'
+        );
         $kelasId = $request->integer('kelas_id');
         $bulan = $request->integer('bulan');
         $tahunKalender = $request->integer('tahun');
@@ -1112,7 +1213,12 @@ class AbsensiController extends Controller
 
         $selectedTanggal = $request->get('tanggal', Carbon::today()->format('Y-m-d'));
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $tahun
+            ? DB::table('semester')
+                ->where('tahun_ajaran_id', $tahun->id)
+                ->where('is_active', 1)
+                ->first()
+            : null;
 
         $laporanQuery = DB::table('absensi_guru as ag')
             ->join('guru as g', 'ag.guru_id', '=', 'g.id')
@@ -1128,18 +1234,12 @@ class AbsensiController extends Controller
             )
             ->orderBy('g.nama');
 
-        if ($tahun) {
-            $laporanQuery->where(function ($q) use ($tahun) {
-                $q->where('ag.tahun_ajaran_id', $tahun->id)
-                    ->orWhereNull('ag.tahun_ajaran_id');
-            });
-        }
-
-        if ($semester) {
-            $laporanQuery->where(function ($q) use ($semester) {
-                $q->where('ag.semester_id', $semester->id)
-                    ->orWhereNull('ag.semester_id');
-            });
+        if (! $tahun || ! $semester || (int) $semester->tahun_ajaran_id !== (int) $tahun->id) {
+            $laporanQuery->whereRaw('1 = 0');
+        } else {
+            $laporanQuery
+                ->where('ag.tahun_ajaran_id', $tahun->id)
+                ->where('ag.semester_id', $semester->id);
         }
 
         $laporanRows = $laporanQuery->get();
@@ -1186,7 +1286,7 @@ class AbsensiController extends Controller
         $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
         $semester = DB::table('semester')->where('is_active', 1)->first();
 
-        if (! $tahun || ! $semester) {
+        if (! $tahun || ! $semester || (int) $semester->tahun_ajaran_id !== (int) $tahun->id) {
             return redirect()->route('absensi.index')
                 ->withErrors('Tahun ajaran atau semester belum di-set aktif.');
         }
@@ -1862,14 +1962,23 @@ class AbsensiController extends Controller
             : null;
         $jamId = $validated['jam_belajar_id'] ?? null;
 
+        $tahunAjaran = TahunAjaran::where('is_active', 1)->first();
+        $semester = Semester::where('is_active', 1)->first();
+        abort_unless(
+            $tahunAjaran
+            && $semester
+            && (int) $semester->tahun_ajaran_id === (int) $tahunAjaran->id,
+            422,
+            'Pasangan tahun ajaran dan semester aktif tidak cocok.'
+        );
+
         // Jika verifikasi manual diaktifkan, nonaktifkan verifikasi kode di AbsensiKelas yang sesuai
         try {
-            $tahunAjaran = TahunAjaran::where('is_active', 1)->first();
-            $semester = Semester::where('is_active', 1)->first();
-
             $absensiKelas = AbsensiKelas::where('kelas_id', $validated['kelas_id'])
                 ->whereDate('tanggal', $validated['tanggal'])
                 ->when($jamId, fn($q) => $q->where('jam_belajar_id', $jamId))
+                ->where('tahun_ajaran_id', $tahunAjaran->id)
+                ->where('semester_id', $semester->id)
                 ->first();
 
             if ($active) {
@@ -2279,7 +2388,11 @@ class AbsensiController extends Controller
         $tahunAjaran = TahunAjaran::where('is_active', 1)->first();
         $semester = Semester::where('is_active', 1)->first();
 
-        if (! $tahunAjaran || ! $semester) {
+        if (
+            ! $tahunAjaran
+            || ! $semester
+            || (int) $semester->tahun_ajaran_id !== (int) $tahunAjaran->id
+        ) {
             return redirect()->route('absensi.index')
                 ->withErrors('Tahun ajaran atau semester belum di-set aktif.');
         }
@@ -2307,7 +2420,11 @@ class AbsensiController extends Controller
         $tahunAjaran = TahunAjaran::where('is_active', 1)->first();
         $semester = Semester::where('is_active', 1)->first();
 
-        if (! $tahunAjaran || ! $semester) {
+        if (
+            ! $tahunAjaran
+            || ! $semester
+            || (int) $semester->tahun_ajaran_id !== (int) $tahunAjaran->id
+        ) {
             return redirect()->route('absensi.index')
                 ->withErrors('Tahun ajaran atau semester belum di-set aktif.');
         }
@@ -2351,8 +2468,8 @@ class AbsensiController extends Controller
                     [
                         'guru_id' => $gId,
                         'tanggal' => $validated['tanggal'],
-                        'tahun_ajaran_id' => $validated['tahun_ajaran_id'],
-                        'semester_id' => $validated['semester_id'],
+                        'tahun_ajaran_id' => $tahunAjaran->id,
+                        'semester_id' => $semester->id,
                     ],
                     [
                         'status' => $status,
@@ -2587,6 +2704,7 @@ class AbsensiController extends Controller
     public function store(Request $request)
     {
         $user = auth()->user();
+        [$activeYear, $activeSemester] = $this->activeAbsensiSemesterContext();
         if ($user->hasRole('Siswa') && ! $user->hasClassPosition()) {
             return redirect()->route('home')->with('error', 'Akses ditolak. Hanya siswa dengan jabatan kelas yang bisa menginput absensi.');
         }
@@ -2636,6 +2754,13 @@ class AbsensiController extends Controller
             'tahun_ajaran_id' => 'required|exists:tahun_ajaran,id',
             'semester_id' => 'required|exists:semester,id',
         ]);
+
+        abort_unless(
+            (int) $validated['tahun_ajaran_id'] === (int) $activeYear->id
+            && (int) $validated['semester_id'] === (int) $activeSemester->id,
+            422,
+            'Absensi hanya dapat disimpan pada tahun dan semester aktif.'
+        );
 
         $absensiSiswa = $request->input('absensi_siswa', []);
         $keteranganSiswa = $request->input('keterangan_siswa', []);
@@ -3102,6 +3227,7 @@ class AbsensiController extends Controller
         }
 
         $absensi = AbsensiKelas::findOrFail($absensiId);
+        $this->ensureAbsensiInActiveSemester($absensi);
         $validated = $request->validate([
             'siswa_ids' => 'required|array',
             'siswa_ids.*' => 'exists:siswa,id',
@@ -3206,6 +3332,7 @@ class AbsensiController extends Controller
         }
 
         $absensi = AbsensiKelas::findOrFail($absensiId);
+        $this->ensureAbsensiInActiveSemester($absensi);
         if (! $this->canModifyStudentAttendanceStatus($user, $absensi->tanggal, $isGuruPiket)) {
             abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk mengubah status absensi ini.');
         }
@@ -3303,6 +3430,7 @@ class AbsensiController extends Controller
     public function edit($id)
     {
         $absensi = AbsensiKelas::findOrFail($id);
+        $this->ensureAbsensiInActiveSemester($absensi);
         if (! $this->canEditAttendanceDate(auth()->user(), $absensi->tanggal)) {
             return redirect()->route('absensi.index')
                 ->with('error', 'Akses ditolak. Absensi tanggal lampau hanya dapat diedit sesuai pengaturan admin.');
@@ -3320,7 +3448,9 @@ class AbsensiController extends Controller
     public function update(Request $request, $id)
     {
         $absensi = AbsensiKelas::findOrFail($id);
+        $this->ensureAbsensiInActiveSemester($absensi);
         $user = auth()->user();
+        [$activeYear, $activeSemester] = $this->activeAbsensiSemesterContext();
 
         if (! $this->canEditAttendanceDate($user, $absensi->tanggal)) {
             return back()->with('error', 'Akses ditolak. Absensi tanggal lampau hanya dapat diedit sesuai pengaturan admin.');
@@ -3335,6 +3465,13 @@ class AbsensiController extends Controller
             'tahun_ajaran_id' => 'required|exists:tahun_ajaran,id',
             'semester_id' => 'required|exists:semester,id',
         ]);
+
+        abort_unless(
+            (int) $validated['tahun_ajaran_id'] === (int) $activeYear->id
+            && (int) $validated['semester_id'] === (int) $activeSemester->id,
+            422,
+            'Absensi hanya dapat diperbarui pada tahun dan semester aktif.'
+        );
 
         // Debug: log incoming per-siswa payload for troubleshooting
         try {
@@ -3463,6 +3600,7 @@ class AbsensiController extends Controller
     public function destroy($id)
     {
         $absensi = AbsensiKelas::findOrFail($id);
+        $this->ensureAbsensiInActiveSemester($absensi);
         if (! $this->canEditAttendanceDate(auth()->user(), $absensi->tanggal)) {
             return back()->with('error', 'Akses ditolak. Absensi tanggal lampau hanya dapat dihapus sesuai pengaturan admin.');
         }
@@ -3481,6 +3619,8 @@ class AbsensiController extends Controller
             abort(403, 'Akses ditolak. Fitur ini hanya untuk Admin dan Kepala Sekolah.');
         }
 
+        [$tahun, $semester] = $this->activeAbsensiSemesterContext();
+
         $validated = $request->validate([
             'tanggal_hapus' => 'required|date',
         ]);
@@ -3489,6 +3629,8 @@ class AbsensiController extends Controller
 
         $absensiIds = AbsensiKelas::query()
             ->whereDate('tanggal', $tanggal)
+            ->where('tahun_ajaran_id', $tahun->id)
+            ->where('semester_id', $semester->id)
             ->pluck('id');
 
         if ($absensiIds->isEmpty()) {
@@ -3687,6 +3829,7 @@ class AbsensiController extends Controller
         }
 
         $absensi = AbsensiKelas::with('kelas')->findOrFail($absensiId);
+        $this->ensureAbsensiInActiveSemester($absensi);
 
         $validated = $request->validate([
             'siswa_id' => 'required|exists:siswa,id',
@@ -4497,6 +4640,34 @@ class AbsensiController extends Controller
             'bolos' => 'Bolos',
             default => null,
         };
+    }
+
+    private function activeAbsensiSemesterContext(): array
+    {
+        $tahun = DB::table('tahun_ajaran')->where('is_active', 1)->first();
+        $semester = DB::table('semester')->where('is_active', 1)->first();
+
+        abort_unless(
+            $tahun
+            && $semester
+            && (int) $semester->tahun_ajaran_id === (int) $tahun->id,
+            422,
+            'Pasangan tahun ajaran dan semester aktif tidak cocok.'
+        );
+
+        return [$tahun, $semester];
+    }
+
+    private function ensureAbsensiInActiveSemester(AbsensiKelas $absensi): void
+    {
+        [$tahun, $semester] = $this->activeAbsensiSemesterContext();
+
+        abort_unless(
+            (int) $absensi->tahun_ajaran_id === (int) $tahun->id
+            && (int) $absensi->semester_id === (int) $semester->id,
+            422,
+            'Absensi periode lama bersifat hanya-baca.'
+        );
     }
 
     private function buildGeneratedStatusPool(array $statusCounts, int $totalSiswa, string $statusSisa): array

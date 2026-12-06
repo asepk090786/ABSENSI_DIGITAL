@@ -232,7 +232,7 @@
                     <input type="hidden" name="tanggal" value="{{ $tanggal }}">
                     <input type="hidden" name="locked" value="{{ $allGuruLocked ? 0 : 1 }}">
                     <button type="submit" class="btn {{ $allGuruLocked ? 'btn-warning' : 'btn-outline-danger' }}"
-                        @disabled($totalGuruAktif === 0)>
+                        @disabled($totalGuruAktif === 0 || $isHistoricalDate)>
                         <i class="ti {{ $allGuruLocked ? 'ti-lock-open' : 'ti-lock' }} me-1"></i>
                         {{ $allGuruLocked ? 'Buka Semua Kunci' : 'Kunci Semua' }}
                     </button>
@@ -242,7 +242,7 @@
                     onsubmit="return confirm('Tandai semua guru aktif sebagai hadir pada tanggal ini?');">
                     @csrf
                     <input type="hidden" name="tanggal" value="{{ $tanggal }}">
-                    <button type="submit" class="btn btn-success" @disabled($piketPastDateBlocked)>
+                    <button type="submit" class="btn btn-success" @disabled($piketPastDateBlocked || $isHistoricalDate)>
                         <i class="ti ti-checks me-1"></i>Hadir Semua
                     </button>
                 </form>
@@ -371,7 +371,7 @@
                             @endif
                         </td>
                         <td>
-                            @if($canManageLocks)
+                            @if($canManageLocks && !$isHistoricalDate)
                             <form method="POST" action="{{ route('admin.absensi_guru.lock') }}" class="d-inline">
                                 @csrf
                                 <input type="hidden" name="tanggal" value="{{ $tanggal }}">
@@ -384,7 +384,7 @@
                                 </button>
                             </form>
                             @endif
-                            @if(!$piketPastDateBlocked && (!$isLocked || $showAbsensiAudit))
+                            @if(!$isHistoricalDate && !$piketPastDateBlocked && (!$isLocked || $showAbsensiAudit))
                                 <button type="button" class="btn btn-sm {{ $absensi && $showAbsensiAudit ? 'btn-success' : 'btn-primary' }}"
                                     data-bs-toggle="modal" data-bs-target="#modalAbsensi"
                                     data-guru-id="{{ $g->id }}" data-guru-name="{{ $g->nama }}"
@@ -411,7 +411,7 @@
                                 </form>
                                 @endif
                             @else
-                                <span class="text-muted">{{ $piketPastDateBlocked ? 'Tanggal terlewat dikunci' : 'Tidak dapat diubah' }}</span>
+                                <span class="text-muted">{{ $piketPastDateBlocked ? 'Tanggal terlewat dikunci' : ($isHistoricalDate ? 'Riwayat periode lama hanya-baca' : 'Tidak dapat diubah') }}</span>
                             @endif
                         </td>
                     </tr>
