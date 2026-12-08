@@ -103,6 +103,89 @@ class WaliKelasRekapAbsensiTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_absensi_page_rekap_is_scoped_to_the_selected_semester_and_counts_attendance_by_day(): void
+    {
+        [$activeYear, $activeSemester] = $this->createSemester('2026/2027', 'Ganjil', true);
+        [$oldYear, $oldSemester] = $this->createSemester('2025/2026', 'Genap', false);
+
+        $guru = Guru::create(['nama' => 'Wali Semester', 'nip' => 'WALI-SEMESTER']);
+        $kelas = Kelas::create([
+            'nama_kelas' => 'X-IPA-3',
+            'wali_kelas_id' => $guru->id,
+        ]);
+        $student = Siswa::create([
+            'nama' => 'Siswa Rekap Semester',
+            'nis' => 'S-001',
+            'kelas_id' => $kelas->id,
+            'status_aktif' => 1,
+        ]);
+
+        $oldDay = AbsensiKelas::create([
+            'kelas_id' => $kelas->id,
+            'guru_id' => $guru->id,
+            'tanggal' => '2025-09-10',
+            'tahun_ajaran_id' => $oldYear->id,
+            'semester_id' => $oldSemester->id,
+        ]);
+        $oldDayAgain = AbsensiKelas::create([
+            'kelas_id' => $kelas->id,
+            'guru_id' => $guru->id,
+            'tanggal' => '2025-09-10',
+            'tahun_ajaran_id' => $oldYear->id,
+            'semester_id' => $oldSemester->id,
+        ]);
+        $activeDay = AbsensiKelas::create([
+            'kelas_id' => $kelas->id,
+            'guru_id' => $guru->id,
+            'tanggal' => '2026-09-10',
+            'tahun_ajaran_id' => $activeYear->id,
+            'semester_id' => $activeSemester->id,
+        ]);
+
+        DB::table('absensi_siswa')->insert([
+            [
+                'absensi_kelas_id' => $oldDay->id,
+                'siswa_id' => $student->id,
+                'status' => 'hadir',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'absensi_kelas_id' => $oldDayAgain->id,
+                'siswa_id' => $student->id,
+                'status' => 'izin',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'absensi_kelas_id' => $activeDay->id,
+                'siswa_id' => $student->id,
+                'status' => 'sakit',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $role = Role::firstOrCreate(['role_name' => 'Wali Kelas']);
+        $user = User::factory()->create([
+            'guru_id' => $guru->id,
+            'role_id' => $role->id,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('wali_kelas.absensi', ['semester_id' => $oldSemester->id]))
+            ->assertOk()
+            ->assertViewHas('rekapSemester', function ($rows) use ($student) {
+                $row = $rows->firstWhere('siswa_id', $student->id);
+
+                return $row
+                    && (int) $row->total_hari === 1
+                    && (int) $row->hadir === 1
+                    && (int) $row->izin === 0
+                    && (int) $row->sakit === 0;
+            });
+    }
+
     private function createSemester(string $yearName, string $semesterName, bool $active): array
     {
         $year = TahunAjaran::create([

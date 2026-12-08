@@ -48,6 +48,73 @@
                     </div>
 
                     <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div>
+                                <h5 class="mb-1">Rekap Kehadiran Semester</h5>
+                                @if($selectedSemester)
+                                    <p class="text-muted small mb-0">{{ $selectedSemester->nama_semester }} · Tahun Ajaran {{ $selectedSemester->nama_tahun }}</p>
+                                @endif
+                            </div>
+                        </div>
+                        @if($semesters->isEmpty())
+                            <div class="alert alert-light border mb-0">Belum ada data semester untuk direkap.</div>
+                        @else
+                            <form method="GET" action="{{ route('wali_kelas.absensi') }}" class="row g-2 align-items-end mb-3">
+                                <input type="hidden" name="tanggal" value="{{ $selectedTanggal }}">
+                                <input type="hidden" name="bulan" value="{{ $selectedBulan }}">
+                                <input type="hidden" name="tahun" value="{{ $selectedTahun }}">
+                                <div class="col-sm-8 col-md-5">
+                                    <label for="rekap-semester" class="form-label">Pilih semester</label>
+                                    <select id="rekap-semester" name="semester_id" class="form-select">
+                                        @foreach($semesters as $semesterOption)
+                                            <option value="{{ $semesterOption->id }}" {{ (int) $selectedSemester->id === (int) $semesterOption->id ? 'selected' : '' }}>
+                                                {{ $semesterOption->nama_semester }} — {{ $semesterOption->nama_tahun }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-auto">
+                                    <button type="submit" class="btn btn-primary"><i class="ti ti-eye me-1"></i>Tampilkan Rekap</button>
+                                </div>
+                            </form>
+                            @if($rekapSemester->isEmpty())
+                                <div class="alert alert-light border mb-0">Belum ada data siswa aktif atau kehadiran pada semester ini.</div>
+                            @else
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered table-hover mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>No</th>
+                                                <th>Siswa</th>
+                                                <th class="text-center">Hari</th>
+                                                <th class="text-center">Hadir</th>
+                                                <th class="text-center">Terlambat</th>
+                                                <th class="text-center">Izin</th>
+                                                <th class="text-center">Sakit</th>
+                                                <th class="text-center">Alpa</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach($rekapSemester as $index => $row)
+                                                <tr>
+                                                    <td>{{ $index + 1 }}</td>
+                                                    <td>{{ $row->nama_siswa ?: '-' }} <small class="text-muted d-block">NIS: {{ $row->nis ?: '-' }}</small></td>
+                                                    <td class="text-center">{{ (int) $row->total_hari }}</td>
+                                                    <td class="text-center text-success">{{ (int) $row->hadir }}</td>
+                                                    <td class="text-center text-warning">{{ (int) $row->terlambat }}</td>
+                                                    <td class="text-center text-info">{{ (int) $row->izin }}</td>
+                                                    <td class="text-center text-primary">{{ (int) $row->sakit }}</td>
+                                                    <td class="text-center text-danger">{{ (int) $row->alpa }}</td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            @endif
+                        @endif
+                    </div>
+
+                    <div class="mb-4">
                         @php
                             $bulanLabels = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
                             $rekapParams = ['kelas_id' => $kelasBinaan->id, 'bulan' => $selectedBulan, 'tahun' => $selectedTahun];
