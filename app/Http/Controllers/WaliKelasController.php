@@ -356,7 +356,17 @@ class WaliKelasController extends Controller
         }
 
         $tahunAjaran = DB::table('tahun_ajaran')->where('is_active', 1)->first();
-        $semester = DB::table('semester')->where('is_active', 1)->first();
+        $semester = $tahunAjaran
+            ? DB::table('semester')
+                ->where('tahun_ajaran_id', $tahunAjaran->id)
+                ->where('is_active', 1)
+                ->first()
+            : null;
+
+        if (! $tahunAjaran || ! $semester) {
+            abort(422, 'Tahun ajaran dan semester aktif harus tersedia untuk melihat rekap absensi.');
+        }
+
         $bulan = max(1, min(12, $request->integer('bulan', now()->month)));
         $tahun = max(2000, $request->integer('tahun', now()->year));
         $tanggalKolom = collect(range(1, Carbon::create($tahun, $bulan, 1)->daysInMonth))
@@ -391,7 +401,7 @@ class WaliKelasController extends Controller
             }
         }
 
-        if ($tahunAjaran && $semester && $jamBelajar->isNotEmpty()) {
+        if ($tahunAjaran && $semester) {
             $attendanceRows = DB::table('absensi_kelas as ak')
                 ->join('absensi_siswa as ass', 'ass.absensi_kelas_id', '=', 'ak.id')
                 ->where('ak.kelas_id', $kelasBinaan->id)

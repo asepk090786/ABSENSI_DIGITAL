@@ -94,6 +94,20 @@ class EraporSsoTest extends TestCase
             ->assertSee('Login e-Rapor');
     }
 
+    public function test_pembina_receives_a_guru_sso_identity_using_their_nip(): void
+    {
+        $pembina = $this->createUserWithRole('Pembina', [
+            'nip' => '198706152010011002',
+        ]);
+
+        $response = $this->actingAs($pembina)->get(route('integrations.erapor.sso'));
+
+        $response->assertRedirect();
+        $payload = $this->payloadFromResponse($response->headers->get('Location'));
+        $this->assertSame('guru', $payload['role']);
+        $this->assertSame('198706152010011002', $payload['nip']);
+    }
+
     private function createUserWithRole(string $roleName, array $attributes = []): User
     {
         $role = Role::firstOrCreate(['role_name' => $roleName]);

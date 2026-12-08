@@ -14,7 +14,18 @@ class EraporSsoController extends Controller
         $user = auth()->user();
         $isAdmin = $user->hasRole('Admin');
         $isStudent = $user->hasRole('Siswa');
-        abort_unless($isAdmin || $user->hasAnyRole(['Guru', 'Guru Mapel', 'Guru Kelas', 'Wali Kelas', 'Guru BK', 'Guru Piket', 'Siswa']), 403);
+        abort_unless($isAdmin || $user->hasAnyRole([
+            'Guru',
+            'Guru Mapel',
+            'Guru Kelas',
+            'Wali Kelas',
+            'Guru BK',
+            'Guru Piket',
+            'Pembina',
+            'Kepala Sekolah',
+            'Wakil Kepala Sekolah',
+            'Siswa',
+        ]), 403);
         abort_unless($user->is_active, 403, 'Akun SIMADIS tidak aktif.');
 
         $menuVisibility = $settings->get('menu_visibility', ['guru' => [], 'siswa' => []]);

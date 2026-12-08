@@ -238,6 +238,13 @@ class MasterDataController extends Controller
 
     private function teacherPayload(Guru $guru, bool $roleDataAvailable): array
     {
+        $userPayload = $guru->user ? $this->userPayload($guru->user, $roleDataAvailable) : null;
+        if ($userPayload !== null) {
+            $userPayload['username'] = trim((string) $guru->nip) !== ''
+                ? trim((string) $guru->nip)
+                : $userPayload['username'];
+        }
+
         return [
             'id' => $guru->id,
             'nama' => $guru->nama,
@@ -248,7 +255,7 @@ class MasterDataController extends Controller
             'jenis_kelamin' => $guru->jenis_kelamin,
             'is_active' => (bool) $guru->is_active,
             'foto' => $this->fotoUrl($guru->foto),
-            'user' => $guru->user ? $this->userPayload($guru->user, $roleDataAvailable) : null,
+            'user' => $userPayload,
         ];
     }
 

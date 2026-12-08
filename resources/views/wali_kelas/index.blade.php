@@ -129,7 +129,7 @@
                         </div>
 
                         <div class="col-md-6 col-lg-3">
-                            <a href="{{ route('absensi.rekap-kelas', ['kelas_id' => $kelasBinaan->id, 'tanggal' => now()->format('Y-m-d')]) }}" class="text-decoration-none">
+                            <a href="{{ route('wali_kelas.rekap_absensi') }}" class="text-decoration-none">
                                 <div class="card border-info h-100 hover-card">
                                     <div class="card-body text-center">
                                         <i class="ti ti-table" style="font-size: 48px; color: #0891b2;"></i>

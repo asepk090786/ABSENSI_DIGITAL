@@ -84,6 +84,11 @@
             </div>
             <h3 class="mb-1">Kelas {{ $kelasBinaan->nama_kelas }}</h3>
             <p class="text-muted mb-0">Rekap per jam KBM untuk {{ $bulanLabels[$bulan] }} {{ $tahun }}.</p>
+            @if($tahunAjaran && $semester)
+                <p class="text-muted small mb-0 mt-1">
+                    Tahun Ajaran {{ $tahunAjaran->nama_tahun }} · {{ $semester->nama_semester }}
+                </p>
+            @endif
         </div>
         <a href="{{ route('wali_kelas.absensi', ['bulan' => $bulan, 'tahun' => $tahun]) }}" class="btn btn-outline-secondary">
             <i class="ti ti-arrow-left me-1"></i>Kembali ke Absensi
