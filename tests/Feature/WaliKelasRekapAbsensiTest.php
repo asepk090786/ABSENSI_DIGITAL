@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Exports\WaliKelasRekapKetidakhadiranExport;
 use App\Models\AbsensiKelas;
 use App\Models\Guru;
 use App\Models\Kelas;
@@ -12,6 +13,7 @@ use App\Models\TahunAjaran;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Facades\Excel;
 use Tests\TestCase;
 
 class WaliKelasRekapAbsensiTest extends TestCase
@@ -184,6 +186,87 @@ class WaliKelasRekapAbsensiTest extends TestCase
                     && (int) $row->izin === 0
                     && (int) $row->sakit === 0;
             });
+    }
+
+    public function test_semester_absence_recap_includes_sick_leave_and_all_no_excuse_statuses_and_exports_requested_columns(): void
+    {
+        [$activeYear, $activeSemester] = $this->createSemester('2026/2027', 'Ganjil', true);
+        [$oldYear, $oldSemester] = $this->createSemester('2025/2026', 'Genap', false);
+
+        $guru = Guru::create(['nama' => 'Wali Export', 'nip' => 'WALI-EXPORT']);
+        $kelas = Kelas::create([
+            'nama_kelas' => 'X-IPA-4',
+            'wali_kelas_id' => $guru->id,
+        ]);
+        $student = Siswa::create([
+            'nama' => 'Siswa Rekap Export',
+            'nis' => 'S-002',
+            'kelas_id' => $kelas->id,
+            'status_aktif' => 1,
+        ]);
+
+        $insertStatus = function (string $tanggal, string $status, Semester $semester, TahunAjaran $year) use ($guru, $kelas, $student): void {
+            $attendance = AbsensiKelas::create([
+                'kelas_id' => $kelas->id,
+                'guru_id' => $guru->id,
+                'tanggal' => $tanggal,
+                'tahun_ajaran_id' => $year->id,
+                'semester_id' => $semester->id,
+            ]);
+
+            DB::table('absensi_siswa')->insert([
+                'absensi_kelas_id' => $attendance->id,
+                'siswa_id' => $student->id,
+                'status' => $status,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        };
+
+        $insertStatus('2025-09-10', 'sakit', $oldSemester, $oldYear);
+        $insertStatus('2025-09-10', 'sakit', $oldSemester, $oldYear);
+        $insertStatus('2025-09-11', 'izin', $oldSemester, $oldYear);
+        $insertStatus('2025-09-12', 'alpa', $oldSemester, $oldYear);
+        $insertStatus('2025-09-13', 'bolos', $oldSemester, $oldYear);
+        $insertStatus('2025-09-14', 'tanpa keterangan', $oldSemester, $oldYear);
+        $insertStatus('2026-09-10', 'sakit', $activeSemester, $activeYear);
+
+        $role = Role::firstOrCreate(['role_name' => 'Wali Kelas']);
+        $user = User::factory()->create([
+            'guru_id' => $guru->id,
+            'role_id' => $role->id,
+        ]);
+
+        $response = $this->actingAs($user)
+            ->get(route('wali_kelas.absensi', ['semester_id' => $oldSemester->id]));
+
+        $response->assertOk()
+            ->assertViewHas('rekapSemester', function ($rows) use ($student) {
+                $row = $rows->firstWhere('siswa_id', $student->id);
+
+                return $row
+                    && (int) $row->sakit === 1
+                    && (int) $row->izin === 1
+                    && (int) $row->alpa === 3;
+            });
+
+        Excel::fake();
+        $filename = "rekap_ketidakhadiran_semester_{$oldSemester->id}.xlsx";
+
+        $this->actingAs($user)
+            ->get(route('wali_kelas.absensi.rekap_semester.export', ['semester_id' => $oldSemester->id]))
+            ->assertOk();
+
+        Excel::assertDownloaded($filename, function (WaliKelasRekapKetidakhadiranExport $export) use ($student) {
+            $row = $export->collection()->first();
+
+            return $export->headings() === ['siswa_id', 'nis', 'nama', 'sakit', 'izin', 'tk']
+                && (int) $row->siswa_id === $student->id
+                && $row->nama_siswa === $student->nama
+                && (int) $row->sakit === 1
+                && (int) $row->izin === 1
+                && (int) $row->alpa === 3;
+        });
     }
 
     private function createSemester(string $yearName, string $semesterName, bool $active): array

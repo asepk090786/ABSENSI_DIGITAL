@@ -87,6 +87,7 @@ Route::middleware(['auth', 'tenaga_pendidikan.access'])->prefix('wali-kelas')->n
     Route::get('/siswa', [App\Http\Controllers\WaliKelasController::class, 'siswa'])->name('siswa');
     Route::post('/siswa/{siswa}/jabatan', [App\Http\Controllers\WaliKelasController::class, 'updateJabatan'])->name('siswa.jabatan.update');
     Route::get('/absensi', [App\Http\Controllers\WaliKelasController::class, 'absensi'])->name('absensi');
+    Route::get('/absensi/rekap-semester/export', [App\Http\Controllers\WaliKelasController::class, 'exportRekapKetidakhadiranSemester'])->name('absensi.rekap_semester.export');
     Route::get('/absensi/rekap', [App\Http\Controllers\WaliKelasController::class, 'rekapAbsensi'])->name('rekap_absensi');
     Route::get('/laporan-guru', [App\Http\Controllers\WaliKelasController::class, 'laporanGuru'])->name('laporan_guru');
     Route::post('/laporan-guru', [App\Http\Controllers\WaliKelasController::class, 'storeLaporanGuru'])->name('laporan_guru.store');

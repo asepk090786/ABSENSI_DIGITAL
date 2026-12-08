@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Auth;
+use App\Exports\WaliKelasRekapKetidakhadiranExport;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Facades\Excel;
 
 class WaliKelasController extends Controller
 {
@@ -164,49 +167,9 @@ class WaliKelasController extends Controller
             ? $semesters->firstWhere('id', $requestedSemesterId)
             : ($semesters->firstWhere('id', $semester->id ?? null) ?? $semesters->first());
 
-        $rekapSemester = collect();
-        if ($selectedSemester) {
-            $dailySemester = DB::table('absensi_siswa as ass')
-                ->join('absensi_kelas as ak', 'ak.id', '=', 'ass.absensi_kelas_id')
-                ->where('ak.kelas_id', $kelasBinaan->id)
-                ->where('ak.tahun_ajaran_id', $selectedSemester->tahun_ajaran_id)
-                ->where('ak.semester_id', $selectedSemester->id)
-                ->select(
-                    'ass.siswa_id',
-                    DB::raw('DATE(ak.tanggal) as tanggal'),
-                    DB::raw("MAX(CASE
-                        WHEN LOWER(ass.status) = 'hadir' THEN 5
-                        WHEN LOWER(ass.status) IN ('terlambat', 'telat') THEN 4
-                        WHEN LOWER(ass.status) IN ('izin', 'ijin') THEN 3
-                        WHEN LOWER(ass.status) = 'sakit' THEN 2
-                        WHEN LOWER(ass.status) IN ('alpha', 'alpa', 'alfa', 'absen', 'tidak_hadir') THEN 1
-                        ELSE 0
-                    END) as status_rank")
-                )
-                ->groupBy('ass.siswa_id', DB::raw('DATE(ak.tanggal)'));
-
-            $rekapSemester = DB::table('siswa as s')
-                ->leftJoin('users as u', 'u.siswa_id', '=', 's.id')
-                ->leftJoinSub($dailySemester, 'daily_rekap', function ($join) {
-                    $join->on('daily_rekap.siswa_id', '=', 's.id');
-                })
-                ->where('s.kelas_id', $kelasBinaan->id)
-                ->where('s.status_aktif', 1)
-                ->select(
-                    's.id as siswa_id',
-                    DB::raw("COALESCE(NULLIF(s.nama, ''), u.name, s.nama) as nama_siswa"),
-                    's.nis',
-                    DB::raw('COUNT(DISTINCT daily_rekap.tanggal) as total_hari'),
-                    DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 5 THEN 1 ELSE 0 END) as hadir'),
-                    DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 4 THEN 1 ELSE 0 END) as terlambat'),
-                    DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 3 THEN 1 ELSE 0 END) as izin'),
-                    DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 2 THEN 1 ELSE 0 END) as sakit'),
-                    DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 1 THEN 1 ELSE 0 END) as alpa')
-                )
-                ->groupBy('s.id', 's.nama', 's.nis', 'u.name')
-                ->orderBy('nama_siswa')
-                ->get();
-        }
+        $rekapSemester = $selectedSemester
+            ? $this->semesterAttendanceRecap((int) $kelasBinaan->id, $selectedSemester)
+            : collect();
 
         $selectedTanggal = $request->get('tanggal', now()->format('Y-m-d'));
         $selectedBulan = max(1, min(12, $request->integer('bulan', now()->month)));
@@ -399,6 +362,85 @@ class WaliKelasController extends Controller
             ->get();
 
         return view('wali_kelas.absensi', compact('kelasBinaan', 'absensi', 'rekapCounts', 'guru', 'tahunAjaran', 'semester', 'akumulasiTerlambatBulanan', 'selectedTanggal', 'absensiSummary', 'siswa', 'dailyStatusMap', 'rekapBulanan', 'selectedBulan', 'selectedTahun', 'semesters', 'selectedSemester', 'rekapSemester'));
+    }
+
+    public function exportRekapKetidakhadiranSemester(Request $request)
+    {
+        $user = Auth::user();
+        $guru = $user->guru;
+
+        if (! $guru) {
+            return redirect()->route('home')->with('error', 'Anda tidak terdaftar sebagai guru.');
+        }
+
+        $kelasBinaan = DB::table('kelas')
+            ->where('wali_kelas_id', $guru->id)
+            ->first();
+
+        if (! $kelasBinaan) {
+            return redirect()->route('home')->with('error', 'Anda tidak ditugaskan sebagai wali kelas.');
+        }
+
+        $validated = $request->validate([
+            'semester_id' => ['required', 'integer', 'exists:semester,id'],
+        ]);
+
+        $selectedSemester = DB::table('semester as sm')
+            ->join('tahun_ajaran as ta', 'ta.id', '=', 'sm.tahun_ajaran_id')
+            ->select('sm.id', 'sm.tahun_ajaran_id', 'sm.nama_semester', 'ta.nama_tahun')
+            ->where('sm.id', $validated['semester_id'])
+            ->first();
+
+        abort_unless($selectedSemester, 404);
+
+        $rows = $this->semesterAttendanceRecap((int) $kelasBinaan->id, $selectedSemester);
+        $filename = "rekap_ketidakhadiran_semester_{$selectedSemester->id}.xlsx";
+
+        return Excel::download(new WaliKelasRekapKetidakhadiranExport($rows), $filename);
+    }
+
+    private function semesterAttendanceRecap(int $kelasId, object $selectedSemester): Collection
+    {
+        $dailySemester = DB::table('absensi_siswa as ass')
+            ->join('absensi_kelas as ak', 'ak.id', '=', 'ass.absensi_kelas_id')
+            ->where('ak.kelas_id', $kelasId)
+            ->where('ak.tahun_ajaran_id', $selectedSemester->tahun_ajaran_id)
+            ->where('ak.semester_id', $selectedSemester->id)
+            ->select(
+                'ass.siswa_id',
+                DB::raw('DATE(ak.tanggal) as tanggal'),
+                DB::raw("MAX(CASE
+                    WHEN LOWER(TRIM(ass.status)) = 'hadir' THEN 5
+                    WHEN LOWER(TRIM(ass.status)) IN ('terlambat', 'telat') THEN 4
+                    WHEN LOWER(TRIM(ass.status)) IN ('izin', 'ijin') THEN 3
+                    WHEN LOWER(TRIM(ass.status)) = 'sakit' THEN 2
+                    WHEN LOWER(TRIM(ass.status)) IN ('alpha', 'alpa', 'alfa', 'absen', 'tidak_hadir', 'bolos', 'tanpa_keterangan', 'tanpa keterangan', 'tk') THEN 1
+                    ELSE 0
+                END) as status_rank")
+            )
+            ->groupBy('ass.siswa_id', DB::raw('DATE(ak.tanggal)'));
+
+        return DB::table('siswa as s')
+            ->leftJoin('users as u', 'u.siswa_id', '=', 's.id')
+            ->leftJoinSub($dailySemester, 'daily_rekap', function ($join) {
+                $join->on('daily_rekap.siswa_id', '=', 's.id');
+            })
+            ->where('s.kelas_id', $kelasId)
+            ->where('s.status_aktif', 1)
+            ->select(
+                's.id as siswa_id',
+                's.nis',
+                DB::raw("COALESCE(NULLIF(s.nama, ''), u.name, s.nama) as nama_siswa"),
+                DB::raw('COUNT(DISTINCT daily_rekap.tanggal) as total_hari'),
+                DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 5 THEN 1 ELSE 0 END) as hadir'),
+                DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 4 THEN 1 ELSE 0 END) as terlambat'),
+                DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 3 THEN 1 ELSE 0 END) as izin'),
+                DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 2 THEN 1 ELSE 0 END) as sakit'),
+                DB::raw('SUM(CASE WHEN daily_rekap.status_rank = 1 THEN 1 ELSE 0 END) as alpa')
+            )
+            ->groupBy('s.id', 's.nama', 's.nis', 'u.name')
+            ->orderBy('nama_siswa')
+            ->get();
     }
 
     public function rekapAbsensi(Request $request)

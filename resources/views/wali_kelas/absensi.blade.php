@@ -115,6 +115,50 @@
                     </div>
 
                     <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div>
+                                <h5 class="mb-1">Rekap Ketidakhadiran Semester</h5>
+                                <p class="text-muted small mb-0">Rekap per hari. TK mencakup alpa, bolos, dan tanpa keterangan.</p>
+                            </div>
+                            @if($selectedSemester)
+                                <a class="btn btn-sm btn-outline-success" href="{{ route('wali_kelas.absensi.rekap_semester.export', ['semester_id' => $selectedSemester->id]) }}">
+                                    <i class="ti ti-file-spreadsheet me-1"></i>Export Excel
+                                </a>
+                            @endif
+                        </div>
+                        @if(!$selectedSemester || $rekapSemester->isEmpty())
+                            <div class="alert alert-light border mb-0">Belum ada data siswa aktif untuk direkap.</div>
+                        @else
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered table-hover mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>siswa_id</th>
+                                            <th>nis</th>
+                                            <th>nama</th>
+                                            <th class="text-center">sakit</th>
+                                            <th class="text-center">izin</th>
+                                            <th class="text-center">tk</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($rekapSemester as $row)
+                                            <tr>
+                                                <td>{{ $row->siswa_id }}</td>
+                                                <td>{{ $row->nis ?: '-' }}</td>
+                                                <td>{{ $row->nama_siswa ?: '-' }}</td>
+                                                <td class="text-center">{{ (int) $row->sakit }}</td>
+                                                <td class="text-center">{{ (int) $row->izin }}</td>
+                                                <td class="text-center">{{ (int) $row->alpa }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="mb-4">
                         @php
                             $bulanLabels = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
                             $rekapParams = ['kelas_id' => $kelasBinaan->id, 'bulan' => $selectedBulan, 'tahun' => $selectedTahun];
